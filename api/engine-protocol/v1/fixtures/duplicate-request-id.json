@@ -1,0 +1,89 @@
+{
+  "description": "A second request with an id that is in flight is refused; the first goes on.",
+  "messages": [
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "host": {
+          "name": "kwyckr",
+          "version": "0.1.0"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "engine": {
+          "name": "dyckr-engine",
+          "version": "0.1.0-wip.4f8d1f4"
+        },
+        "operations": [
+          "page.navigation"
+        ],
+        "limits": {
+          "max_message_bytes": 1048576,
+          "max_in_flight": 8
+        }
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "request",
+        "request_id": "req_01",
+        "operation": "page.navigation",
+        "deadline_ms": 60000,
+        "input": {
+          "method": "GET",
+          "accept": "text/html",
+          "fetch_mode": "navigate"
+        }
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "request",
+        "request_id": "req_01",
+        "operation": "page.navigation",
+        "deadline_ms": 5000,
+        "input": {
+          "method": "GET",
+          "accept": "text/html",
+          "fetch_mode": "navigate"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": "req_01",
+        "code": "duplicate_request_id",
+        "message": "req_01 is already in flight",
+        "retryable": false
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "response",
+        "request_id": "req_01",
+        "output": {
+          "navigation": true
+        }
+      }
+    }
+  ]
+}

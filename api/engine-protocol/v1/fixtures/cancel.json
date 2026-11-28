@@ -1,0 +1,79 @@
+{
+  "description": "The host cancels a request in flight; the engine answers cancelled within 1,000 ms. A second cancel for the same id is ignored.",
+  "messages": [
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "host": {
+          "name": "kwyckr",
+          "version": "0.1.0"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "engine": {
+          "name": "dyckr-engine",
+          "version": "0.1.0-wip.4f8d1f4"
+        },
+        "operations": [
+          "page.navigation"
+        ],
+        "limits": {
+          "max_message_bytes": 1048576,
+          "max_in_flight": 8
+        }
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "request",
+        "request_id": "req_01",
+        "operation": "page.navigation",
+        "deadline_ms": 60000,
+        "input": {
+          "method": "GET",
+          "accept": "text/html",
+          "fetch_mode": "navigate"
+        }
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "cancel",
+        "request_id": "req_01"
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": "req_01",
+        "code": "cancelled",
+        "message": "the host cancelled req_01",
+        "retryable": false
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "cancel",
+        "request_id": "req_01"
+      }
+    }
+  ]
+}
