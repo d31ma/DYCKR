@@ -1,9 +1,12 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -73,7 +76,8 @@ impl Sandbox {
             .current_dir(folder)
             .env("YCKR_CACHE_DIR", self.root.join("cache"))
             .env("SANDBOX", &self.root)
-            .env_remove("YCKR_KW_VERSION");
+            .env_remove("YCKR_KW_VERSION")
+            .env_remove("YCKR_RELEASE_BASE");
         command
     }
 
@@ -90,6 +94,13 @@ impl Sandbox {
 
     fn run_in(&self, folder: &Path, arguments: &[&str]) -> Output {
         self.command_in(folder, arguments)
+            .output()
+            .expect("run yckr")
+    }
+
+    fn run_with_host(&self, folder: &Path, arguments: &[&str], host: &str) -> Output {
+        self.command_in(folder, arguments)
+            .env("YCKR_RELEASE_BASE", host)
             .output()
             .expect("run yckr")
     }
@@ -121,6 +132,65 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = fs::write(self.file("release"), "");
         let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+struct ReleaseServer {
+    base: String,
+    requests: Arc<Mutex<Vec<String>>>,
+}
+
+impl ReleaseServer {
+    fn start(engine: Vec<u8>, sidecar: String) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a local port");
+        let base = format!("http://{}", listener.local_addr().expect("local address"));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                Self::answer(stream, &engine, sidecar.as_bytes(), &seen);
+            }
+        });
+        Self { base, requests }
+    }
+
+    fn answer(
+        mut stream: std::net::TcpStream,
+        engine: &[u8],
+        sidecar: &[u8],
+        seen: &Mutex<Vec<String>>,
+    ) {
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 1024];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            if read == 0 {
+                return;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let head = String::from_utf8_lossy(&request).into_owned();
+        let path = head
+            .split_whitespace()
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned();
+        let body = if path.ends_with(".sha256") {
+            sidecar
+        } else {
+            engine
+        };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(body);
+        seen.lock().expect("request list").push(path);
+    }
+
+    fn requested(&self) -> Vec<String> {
+        self.requests.lock().expect("request list").clone()
     }
 }
 
@@ -503,4 +573,162 @@ fn yckr_without_a_product_and_other_arguments_shows_the_usage() {
     let message = text(&output.stderr);
     assert_eq!(output.status.code(), Some(2));
     assert!(message.contains("usage: yckr --kw|--k|--b"), "{message}");
+}
+
+#[test]
+fn a_pinned_version_that_is_not_cached_is_downloaded_and_checked() {
+    let sandbox = pin_sandbox("pinned-download");
+    let script = engine_script("echo \"downloaded $*\" > \"$SANDBOX/ran\"");
+    let checksum = sha256(script.as_bytes());
+    let server = ReleaseServer::start(script.into_bytes(), format!("{checksum}  kwyckr\n"));
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-download\"\n[sha256.kw]\n{} = \"{checksum}\"\n",
+        platform()
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], &server.base);
+    let message = text(&output.stderr);
+    let requested = server.requested();
+    let record = sandbox
+        .engine_folder_of("0.0.0-download")
+        .join("kwyckr.sha256");
+    assert!(output.status.success(), "{message}");
+    assert!(
+        message.contains("kwyckr 0.0.0-download is not in the cache; downloading"),
+        "{message}"
+    );
+    assert_eq!(sandbox.ran(), "downloaded build");
+    assert!(
+        requested[0].starts_with("/KWYCKR/releases/download/0.0.0-download/kwyckr-"),
+        "{requested:?}"
+    );
+    assert_eq!(requested.len(), 2, "{requested:?}");
+    assert_eq!(fs::read_to_string(record).expect("record").trim(), checksum);
+}
+
+#[test]
+fn a_download_that_differs_from_the_pinned_checksum_is_not_cached() {
+    let sandbox = pin_sandbox("download-mismatch");
+    let script = engine_script("echo \"downloaded $*\" > \"$SANDBOX/ran\"");
+    let checksum = sha256(script.as_bytes());
+    let server = ReleaseServer::start(script.into_bytes(), format!("{checksum}\n"));
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-download\"\n[sha256.kw]\n{} = \"{}\"\n",
+        platform(),
+        "f".repeat(64)
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], &server.base);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        message.contains("SHA-256 mismatch with yckr.lock"),
+        "{message}"
+    );
+    assert!(
+        !sandbox
+            .engine_folder_of("0.0.0-download")
+            .join("kwyckr")
+            .exists()
+    );
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn a_pinned_version_that_is_not_cached_and_has_no_network_names_the_release() {
+    let sandbox = pin_sandbox("offline");
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-offline\"\n[sha256.kw]\n{} = \"{}\"\n",
+        platform(),
+        "a".repeat(64)
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], "http://127.0.0.1:9");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        message
+            .contains("engine kwyckr 0.0.0-offline is not in the cache, and the download failed"),
+        "{message}"
+    );
+    assert!(
+        message.contains("Release: http://127.0.0.1:9/KWYCKR/releases/download/0.0.0-offline"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_other_release_host_without_a_pinned_checksum_is_refused() {
+    let sandbox = pin_sandbox("host-unpinned");
+    let server = ReleaseServer::start(engine_script("exit 0").into_bytes(), "unused\n".to_owned());
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-download\"\n",
+    );
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], &server.base);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(message.contains("YCKR_RELEASE_BASE is set"), "{message}");
+    assert!(
+        message.contains("every start needs a pinned SHA-256"),
+        "{message}"
+    );
+    assert!(
+        message.contains("Nothing was started or downloaded"),
+        "{message}"
+    );
+    assert_eq!(server.requested(), Vec::<String>::new());
+    assert!(
+        !sandbox
+            .engine_folder_of("0.0.0-download")
+            .join("kwyckr")
+            .exists()
+    );
+}
+
+#[test]
+fn a_named_version_with_an_other_release_host_is_refused() {
+    let sandbox = pin_sandbox("host-flag");
+    let server = ReleaseServer::start(engine_script("exit 0").into_bytes(), "unused\n".to_owned());
+    let output = sandbox.run_with_host(
+        &sandbox.root,
+        &["--kw", "--kw-version", "0.0.0-download", "build"],
+        &server.base,
+    );
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("every start needs a pinned SHA-256"),
+        "{message}"
+    );
+    assert_eq!(server.requested(), Vec::<String>::new());
+}
+
+#[test]
+fn an_other_release_host_without_a_pin_is_refused_even_for_a_cached_version() {
+    let sandbox = pin_sandbox("host-cached");
+    let output = sandbox.run_with_host(
+        &sandbox.root,
+        &["--kw", "--kw-version", Sandbox::VERSION, "build"],
+        "http://127.0.0.1:9",
+    );
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(message.contains("YCKR_RELEASE_BASE is set"), "{message}");
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn an_other_release_host_with_a_matching_pin_starts_a_cached_version() {
+    let sandbox = pin_sandbox("host-cached-pinned");
+    let checksum = sha256(engine_script("echo \"pinned $*\" > \"$SANDBOX/ran\"").as_bytes());
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"{}\"\n[sha256.kw]\n{} = \"{checksum}\"\n",
+        Sandbox::VERSION,
+        platform()
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], "http://127.0.0.1:9");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(sandbox.ran(), "pinned build");
 }

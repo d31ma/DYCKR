@@ -80,6 +80,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let pinned = choice.pinned_checksum.as_deref();
+    if let Err(e) = EngineDownload::require_pin_for_other_host(product.flag, product.engine, pinned)
+    {
+        eprintln!("yckr: {e}");
+        return ExitCode::from(2);
+    }
     let (lock, bin) = match locked_engine(product, &choice) {
         Ok(found) => found,
         Err(e) => {
@@ -174,6 +180,7 @@ fn engine_binary(product: &Product, choice: &Choice, dir: &Path) -> Result<PathB
     let asset = EngineName::this_asset(product.engine);
     let download = EngineDownload {
         repo: product.repo,
+        flag: product.flag,
         engine: product.engine,
         version: &choice.version,
         asset: &asset,

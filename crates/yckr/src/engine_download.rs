@@ -1,10 +1,13 @@
+use std::env;
 use std::fs;
 use std::path::Path;
 
 use crate::engine_checksum::EngineChecksum;
+use crate::engine_name::EngineName;
 
 pub struct EngineDownload<'a> {
     pub repo: &'a str,
+    pub flag: &'a str,
     pub engine: &'a str,
     pub version: &'a str,
     pub asset: &'a str,
@@ -13,9 +16,10 @@ pub struct EngineDownload<'a> {
 
 impl EngineDownload<'_> {
     const RELEASE_HOST: &'static str = "https://github.com/d31ma";
+    const HOST_VARIABLE: &'static str = "YCKR_RELEASE_BASE";
 
     pub fn install(&self, binary: &Path, partial: &Path) -> Result<(), String> {
-        let release = self.release_url();
+        let release = self.release_url()?;
         let url = format!("{release}/{}", self.asset);
         eprintln!(
             "yckr: {} {} is not in the cache; downloading {url}",
@@ -28,13 +32,42 @@ impl EngineDownload<'_> {
         Self::store(binary, partial, &body, &actual)
     }
 
-    fn release_url(&self) -> String {
-        format!(
+    fn release_url(&self) -> Result<String, String> {
+        let host = self.release_host()?;
+        Ok(format!(
             "{}/{}/releases/download/{}",
-            Self::RELEASE_HOST,
-            self.repo,
-            self.version
-        )
+            host, self.repo, self.version
+        ))
+    }
+
+    pub fn require_pin_for_other_host(
+        flag: &str,
+        engine: &str,
+        pinned_checksum: Option<&str>,
+    ) -> Result<(), String> {
+        let other_host = Self::other_host();
+        if other_host.is_empty() || pinned_checksum.is_some() {
+            return Ok(());
+        }
+        let platform = EngineName::platform(env::consts::OS, env::consts::ARCH);
+        Err(format!(
+            "{} is set ({other_host}), but yckr.lock gives no SHA-256 for {engine} on {platform}. With another release host, every start needs a pinned SHA-256: add [sha256.{flag}] {platform} = \"<64 hex digits>\" to yckr.lock, or unset {}. Nothing was started or downloaded",
+            Self::HOST_VARIABLE,
+            Self::HOST_VARIABLE
+        ))
+    }
+
+    fn other_host() -> String {
+        env::var(Self::HOST_VARIABLE).unwrap_or_default()
+    }
+
+    fn release_host(&self) -> Result<String, String> {
+        Self::require_pin_for_other_host(self.flag, self.engine, self.pinned_checksum)?;
+        let other_host = Self::other_host();
+        if other_host.is_empty() {
+            return Ok(Self::RELEASE_HOST.to_owned());
+        }
+        Ok(other_host.trim_end_matches('/').to_owned())
     }
 
     fn fetch(&self, url: &str, release: &str) -> Result<Vec<u8>, String> {
