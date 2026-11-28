@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 
 
 class LocalRegistryPublisher:
@@ -92,7 +93,11 @@ class LocalRegistryPublisher:
             self.fail(f"the registry folder {self.registry} does not exist on the DYCKR disk.")
 
     def refuse_existing(self, version: str) -> None:
-        found = [name for name in self.CRATES if self.is_published(name, version)]
+        states = {name: self.published_state(name, version) for name in self.CRATES}
+        half = [name for name, state in states.items() if state == "half"]
+        if half:
+            self.fail(self.half_install_message(half, version), self.EXIT_REFUSED)
+        found = [name for name, state in states.items() if state == "full"]
         if found:
             self.fail(
                 f"version {version} is already in {self.registry} for: {', '.join(found)}. "
@@ -100,13 +105,31 @@ class LocalRegistryPublisher:
                 self.EXIT_REFUSED,
             )
 
-    def is_published(self, name: str, version: str) -> bool:
-        crate_file = self.registry / f"{name}-{version}.crate"
+    def published_state(self, name: str, version: str) -> str:
+        has_crate = (self.registry / f"{name}-{version}.crate").exists()
+        has_line = self.is_listed(name, version)
+        if has_crate and has_line:
+            return "full"
+        if has_crate or has_line:
+            return "half"
+        return "none"
+
+    def is_listed(self, name: str, version: str) -> bool:
         index_file = self.registry / "index" / self.index_path(name)
-        listed = index_file.is_file() and any(
-            json.loads(line).get("vers") == version for line in index_file.read_text().splitlines() if line.strip()
+        if not index_file.is_file():
+            return False
+        lines = [line for line in index_file.read_text().splitlines() if line.strip()]
+        return any(json.loads(line).get("vers") == version for line in lines)
+
+    def half_install_message(self, names: list[str], version: str) -> str:
+        files = [str(self.registry / f"{name}-{version}.crate") for name in names]
+        indexes = [str(self.registry / "index" / self.index_path(name)) for name in names]
+        return (
+            f"version {version} is only partly installed in {self.registry} for: {', '.join(names)} "
+            "(a .crate file without its index line, or an index line without its .crate file). "
+            f"Nothing was written. To retry, remove these .crate files if they exist: {', '.join(files)}; "
+            f"and remove the {version} line, if present, from: {', '.join(indexes)}."
         )
-        return crate_file.exists() or listed
 
     def export_commit(self, sha: str, work_folder: pathlib.Path) -> pathlib.Path:
         export = work_folder / "export"
@@ -127,7 +150,15 @@ class LocalRegistryPublisher:
     def rewrite_manifests(self, export: pathlib.Path, version: str) -> None:
         for name in self.CRATES:
             manifest = export / "crates" / name / "Cargo.toml"
-            manifest.write_text(self.rewritten_manifest(manifest.read_text(), version))
+            rewritten = self.rewritten_manifest(manifest.read_text(), version)
+            self.check_path_dependencies(name, rewritten, version)
+            manifest.write_text(rewritten)
+
+    def check_path_dependencies(self, name: str, text: str, version: str) -> None:
+        pinned = f'version = "={version}", registry = "{self.REGISTRY_NAME}"'
+        unpinned = [line for line in text.splitlines() if "path =" in line and pinned not in line]
+        if unpinned:
+            self.fail(f"{name}/Cargo.toml has a path dependency this script cannot rewrite: {unpinned[0].strip()}")
 
     def rewritten_manifest(self, text: str, version: str) -> str:
         with_version = re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', text, count=1)
@@ -187,11 +218,11 @@ class LocalRegistryPublisher:
     def package_all(
         self, export: pathlib.Path, work_folder: pathlib.Path, staging: pathlib.Path, version: str, order: list[str]
     ) -> list[tuple[str, pathlib.Path, str]]:
-        packages = self.metadata(export)
         built: list[tuple[str, pathlib.Path, str]] = []
         for name in order:
             crate_file = self.package_one(export, work_folder, name, version)
-            line = self.index_line(packages[name], crate_file)
+            manifest = self.unpack(crate_file, work_folder / "unpacked") / "Cargo.toml"
+            line = self.index_line(self.packaged_metadata(export, manifest), self.packaged_features(manifest), crate_file)
             self.add_to_registry(staging, name, crate_file, line)
             built.append((name, crate_file, line))
         return built
@@ -207,8 +238,30 @@ class LocalRegistryPublisher:
         )
         return target / "package" / f"{name}-{version}.crate"
 
-    def index_line(self, package: dict, crate_file: pathlib.Path) -> str:
-        features, features2 = self.split_features(package["features"])
+    @staticmethod
+    def unpack(crate_file: pathlib.Path, folder: pathlib.Path) -> pathlib.Path:
+        with tarfile.open(crate_file, "r:gz") as tar:
+            tar.extractall(folder, filter="data")
+        return folder / crate_file.name.removesuffix(".crate")
+
+    @staticmethod
+    def packaged_metadata(export: pathlib.Path, manifest: pathlib.Path) -> dict:
+        output = subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline", "--manifest-path", str(manifest)],
+            cwd=export,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        return json.loads(output)["packages"][0]
+
+    @staticmethod
+    def packaged_features(manifest: pathlib.Path) -> dict[str, list[str]]:
+        with manifest.open("rb") as file:
+            return tomllib.load(file).get("features", {})
+
+    def index_line(self, package: dict, declared_features: dict[str, list[str]], crate_file: pathlib.Path) -> str:
+        features, features2 = self.split_features(declared_features)
         entry: dict = {
             "name": package["name"],
             "vers": package["version"],
