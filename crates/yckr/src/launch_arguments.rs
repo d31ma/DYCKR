@@ -4,8 +4,6 @@ pub struct LaunchArguments {
 }
 
 impl LaunchArguments {
-    const LAUNCHER_ONLY: [&'static str; 2] = ["--version", "-v"];
-
     pub fn parse(args: &[String], flag: &str) -> Result<Self, String> {
         let product = format!("--{flag}");
         let key = format!("--{flag}-version");
@@ -37,7 +35,7 @@ impl LaunchArguments {
         {
             return self.choose(key, value);
         }
-        if arg != product && !arg.starts_with(key) && !Self::LAUNCHER_ONLY.contains(&arg) {
+        if arg != product && !arg.starts_with(key) {
             self.rest.push(arg.to_owned());
         }
         Ok(())

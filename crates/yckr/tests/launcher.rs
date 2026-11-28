@@ -43,14 +43,18 @@ impl Sandbox {
     }
 
     fn add_version(&self, version: &str, body: &str) {
-        let folder = self.engine_folder_of(version);
+        self.add_product_version("kw", "kwyckr", version, body);
+    }
+
+    fn add_product_version(&self, flag: &str, name: &str, version: &str, body: &str) {
+        let folder = self.root.join("cache").join(flag).join(version);
         fs::create_dir_all(&folder).expect("engine folder");
         let script = engine_script(body);
-        let engine = folder.join("kwyckr");
+        let engine = folder.join(name);
         fs::write(&engine, &script).expect("engine script");
         fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("engine mode");
         fs::write(
-            folder.join("kwyckr.sha256"),
+            folder.join(format!("{name}.sha256")),
             format!("{}\n", sha256(script.as_bytes())),
         )
         .expect("engine record");
@@ -438,4 +442,65 @@ fn a_cached_engine_that_differs_from_the_pinned_checksum_is_refused() {
         "{message}"
     );
     assert!(!sandbox.file("ran").exists());
+}
+fn byckr_sandbox(name: &str) -> Sandbox {
+    let sandbox = Sandbox::new(name, "exit 0");
+    sandbox.add_product_version(
+        "b",
+        "byckr",
+        Sandbox::VERSION,
+        "echo \"byckr $*\" > \"$SANDBOX/ran\"",
+    );
+    sandbox
+}
+
+#[test]
+fn the_long_version_flag_reaches_the_engine_without_the_version_value() {
+    let sandbox = byckr_sandbox("engine-version-long");
+    let output = sandbox.run_in(
+        &sandbox.root,
+        &["--b", "--b-version", Sandbox::VERSION, "--version"],
+    );
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(sandbox.ran(), "byckr --version");
+}
+
+#[test]
+fn the_short_version_flag_reaches_the_engine() {
+    let sandbox = byckr_sandbox("engine-version-short");
+    let flag = format!("--b-version={}", Sandbox::VERSION);
+    let output = sandbox.run_in(&sandbox.root, &["--b", &flag, "-v"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(sandbox.ran(), "byckr -v");
+}
+
+#[test]
+fn yckr_version_without_a_product_prints_the_launcher_version() {
+    let sandbox = Sandbox::new("launcher-version", "exit 0");
+    let output = sandbox.run_in(&sandbox.root, &["--version"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        format!("yckr {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn yckr_short_version_without_a_product_prints_the_launcher_version() {
+    let sandbox = Sandbox::new("launcher-version-short", "exit 0");
+    let output = sandbox.run_in(&sandbox.root, &["-v"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        format!("yckr {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn yckr_without_a_product_and_other_arguments_shows_the_usage() {
+    let sandbox = Sandbox::new("launcher-usage", "exit 0");
+    let output = sandbox.run_in(&sandbox.root, &["--version", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(message.contains("usage: yckr --kw|--k|--b"), "{message}");
 }

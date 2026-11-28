@@ -63,8 +63,7 @@ fn main() -> ExitCode {
         .iter()
         .find(|p| args.iter().any(|a| a == &format!("--{}", p.flag)))
     else {
-        eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] <args…>");
-        return ExitCode::from(2);
+        return launcher_only(&args);
     };
 
     let arguments = match LaunchArguments::parse(&args, product.flag) {
@@ -90,6 +89,17 @@ fn main() -> ExitCode {
     };
 
     EngineStart::run(&bin, arguments.rest, &lock)
+}
+
+fn launcher_only(args: &[String]) -> ExitCode {
+    let asks_version = matches!(args, [only] if only == "--version" || only == "-v");
+    if asks_version {
+        println!("yckr {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] <args…>");
+    eprintln!("       yckr --version");
+    ExitCode::from(2)
 }
 
 fn choose_version(product: &Product, from_flag: Option<&str>) -> Result<Choice, String> {
