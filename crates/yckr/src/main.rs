@@ -4,12 +4,18 @@
 //! downloads and SHA-256-verifies it from its GitHub release (caching it), then
 //! delegates the remaining arguments to it. It owns no product code.
 
+mod engine_checksum;
+mod engine_lock;
+mod engine_start;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
-use sha2::{Digest, Sha256};
+use engine_checksum::EngineChecksum;
+use engine_lock::EngineLock;
+use engine_start::EngineStart;
 
 const GITHUB: &str = "https://github.com/d31ma";
 
@@ -61,8 +67,8 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let bin = match engine_binary(product, &version) {
-        Ok(p) => p,
+    let (lock, bin) = match locked_engine(product, &version) {
+        Ok(found) => found,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(1);
@@ -79,14 +85,16 @@ fn main() -> ExitCode {
         })
         .collect();
 
-    match Command::new(&bin).args(rest).status() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
-        Err(error) => {
-            eprintln!("yckr: cannot run {}: {error}", bin.display());
-            ExitCode::from(1)
-        }
-    }
+    EngineStart::run(&bin, rest, &lock)
+}
+
+fn locked_engine(product: &Product, version: &str) -> Result<(EngineLock, PathBuf), String> {
+    let dir = cache_dir(product, version);
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let lock = EngineLock::take(&dir)?;
+    let bin = engine_binary(product, version)?;
+    EngineChecksum::verify(&bin)?;
+    Ok((lock, bin))
 }
 
 fn requested_version(args: &[String], product: &Product) -> Result<String, String> {
@@ -125,10 +133,9 @@ fn resolve_version(product: &Product, requested: &str) -> Result<String, String>
 fn engine_binary(product: &Product, version: &str) -> Result<PathBuf, String> {
     let dir = cache_dir(product, version);
     let bin = dir.join(product.engine);
-    if bin.is_file() {
+    if EngineChecksum::is_recorded(&bin) {
         return Ok(bin);
     }
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let tag = version.trim_start_matches('v');
     let target = platform_target();
     let asset = format!("{}-{target}", product.engine);
@@ -137,18 +144,22 @@ fn engine_binary(product: &Product, version: &str) -> Result<PathBuf, String> {
     let expected = String::from_utf8(download(&format!("{base}/{asset}.sha256"))?)
         .map_err(|e| e.to_string())?;
     let expected = expected.trim();
-    let actual = hex(&Sha256::digest(&body));
+    let actual = EngineChecksum::of_bytes(&body);
     if actual != expected {
         return Err(format!(
             "{asset}: SHA-256 mismatch (expected {expected}, got {actual})"
         ));
     }
-    fs::write(&bin, &body).map_err(|e| format!("{}: {e}", bin.display()))?;
+    let partial = dir.join(format!(".{}.partial", product.engine));
+    fs::write(&partial, &body).map_err(|e| format!("{}: {e}", partial.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(&partial, fs::Permissions::from_mode(0o755));
     }
+    fs::rename(&partial, &bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+    let record = EngineChecksum::record_path(&bin);
+    fs::write(&record, format!("{actual}\n")).map_err(|e| format!("{}: {e}", record.display()))?;
     Ok(bin)
 }
 
@@ -185,8 +196,4 @@ fn platform_target() -> String {
         other => other,
     };
     format!("{os}-{arch}")
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
