@@ -34,7 +34,7 @@ impl Sandbox {
     }
 
     fn engine_folder_of(&self, version: &str) -> PathBuf {
-        self.root.join("cache/kw").join(version)
+        self.root.join("cache/kw").join(version).join(platform())
     }
 
     fn engine(&self) -> PathBuf {
@@ -50,7 +50,12 @@ impl Sandbox {
     }
 
     fn add_product_version(&self, flag: &str, name: &str, version: &str, body: &str) {
-        let folder = self.root.join("cache").join(flag).join(version);
+        let folder = self
+            .root
+            .join("cache")
+            .join(flag)
+            .join(version)
+            .join(platform());
         fs::create_dir_all(&folder).expect("engine folder");
         let script = engine_script(body);
         let engine = folder.join(name);
@@ -731,4 +736,58 @@ fn an_other_release_host_with_a_matching_pin_starts_a_cached_version() {
     let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], "http://127.0.0.1:9");
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(sandbox.ran(), "pinned build");
+}
+
+#[test]
+fn the_cache_folder_names_the_version_and_the_platform() {
+    let sandbox = pin_sandbox("cache-folder");
+    let script = engine_script("echo \"downloaded $*\" > \"$SANDBOX/ran\"");
+    let checksum = sha256(script.as_bytes());
+    let server = ReleaseServer::start(script.into_bytes(), format!("{checksum}\n"));
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-folder\"\n[sha256.kw]\n{} = \"{checksum}\"\n",
+        platform()
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], &server.base);
+    let folder = sandbox
+        .root
+        .join("cache")
+        .join("kw")
+        .join("0.0.0-folder")
+        .join(platform());
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(folder.join("kwyckr").is_file());
+    assert!(folder.join("kwyckr.sha256").is_file());
+    assert!(folder.join(".lock").is_file());
+}
+
+#[test]
+fn an_engine_in_the_old_cache_folder_is_not_used() {
+    let sandbox = pin_sandbox("old-cache-folder");
+    let old_folder = sandbox.root.join("cache").join("kw").join("0.0.0-old");
+    fs::create_dir_all(&old_folder).expect("old folder");
+    let script = engine_script("echo \"old $*\" > \"$SANDBOX/ran\"");
+    fs::write(old_folder.join("kwyckr"), &script).expect("old engine");
+    fs::set_permissions(old_folder.join("kwyckr"), fs::Permissions::from_mode(0o755))
+        .expect("old engine mode");
+    fs::write(
+        old_folder.join("kwyckr.sha256"),
+        format!("{}\n", sha256(script.as_bytes())),
+    )
+    .expect("old record");
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-old\"\n[sha256.kw]\n{} = \"{}\"\n",
+        platform(),
+        sha256(script.as_bytes())
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], "http://127.0.0.1:9");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        message.contains("kwyckr 0.0.0-old is not in the cache; downloading"),
+        "{message}"
+    );
+    assert!(!sandbox.file("ran").exists());
 }

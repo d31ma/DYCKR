@@ -194,7 +194,9 @@ fn cache_dir(product: &Product, version: &str) -> PathBuf {
     let root = env::var("YCKR_CACHE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home_cache());
-    root.join(product.flag).join(version)
+    root.join(product.flag)
+        .join(version)
+        .join(EngineName::platform(env::consts::OS, env::consts::ARCH))
 }
 
 fn home_cache() -> PathBuf {
