@@ -6,6 +6,7 @@
 
 mod engine_checksum;
 mod engine_lock;
+mod engine_name;
 mod engine_start;
 mod launch_arguments;
 
@@ -16,6 +17,7 @@ use std::process::ExitCode;
 
 use engine_checksum::EngineChecksum;
 use engine_lock::EngineLock;
+use engine_name::EngineName;
 use engine_start::EngineStart;
 use launch_arguments::LaunchArguments;
 
@@ -115,13 +117,12 @@ fn resolve_version(product: &Product, requested: &str) -> Result<String, String>
 
 fn engine_binary(product: &Product, version: &str) -> Result<PathBuf, String> {
     let dir = cache_dir(product, version);
-    let bin = dir.join(product.engine);
+    let bin = dir.join(EngineName::this_cached(product.engine));
     if EngineChecksum::is_recorded(&bin) {
         return Ok(bin);
     }
     let tag = version.trim_start_matches('v');
-    let target = platform_target();
-    let asset = format!("{}-{target}", product.engine);
+    let asset = EngineName::this_asset(product.engine);
     let base = format!("{GITHUB}/{}/releases/download/{tag}", product.repo);
     let body = download(&format!("{base}/{asset}"))?;
     let expected = String::from_utf8(download(&format!("{base}/{asset}.sha256"))?)
@@ -133,7 +134,10 @@ fn engine_binary(product: &Product, version: &str) -> Result<PathBuf, String> {
             "{asset}: SHA-256 mismatch (expected {expected}, got {actual})"
         ));
     }
-    let partial = dir.join(format!(".{}.partial", product.engine));
+    let partial = dir.join(format!(
+        ".{}.partial",
+        EngineName::this_cached(product.engine)
+    ));
     fs::write(&partial, &body).map_err(|e| format!("{}: {e}", partial.display()))?;
     #[cfg(unix)]
     {
@@ -169,14 +173,4 @@ fn home_cache() -> PathBuf {
         return Path::new(&home).join("Library/Caches/yckr");
     }
     PathBuf::from(".yckr")
-}
-
-fn platform_target() -> String {
-    let os = env::consts::OS;
-    let arch = match env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x86_64",
-        other => other,
-    };
-    format!("{os}-{arch}")
 }
