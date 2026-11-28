@@ -13,7 +13,8 @@ struct Sandbox {
 }
 
 impl Sandbox {
-    const VERSION: &'static str = "v0.0.0-test";
+    const VERSION: &'static str = "0.0.0-test";
+    const OTHER_VERSION: &'static str = "0.0.0-other";
     const WAIT: Duration = Duration::from_secs(20);
 
     fn new(name: &str, engine_body: &str) -> Self {
@@ -24,6 +25,7 @@ impl Sandbox {
         let root =
             std::env::temp_dir().join(format!("yckr-test-{name}-{}-{nanos}", std::process::id()));
         let sandbox = Self { root };
+        fs::create_dir_all(sandbox.root.join(".git")).expect("project root mark");
         sandbox.add_version(Self::VERSION, engine_body);
         sandbox
     }
@@ -43,40 +45,49 @@ impl Sandbox {
     fn add_version(&self, version: &str, body: &str) {
         let folder = self.engine_folder_of(version);
         fs::create_dir_all(&folder).expect("engine folder");
-        let script = format!("#!/bin/sh\n{body}\n");
+        let script = engine_script(body);
         let engine = folder.join("kwyckr");
         fs::write(&engine, &script).expect("engine script");
         fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("engine mode");
-        let digest: String = Sha256::digest(script.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        fs::write(folder.join("kwyckr.sha256"), format!("{digest}\n")).expect("engine record");
+        fs::write(
+            folder.join("kwyckr.sha256"),
+            format!("{}\n", sha256(script.as_bytes())),
+        )
+        .expect("engine record");
     }
 
-    fn run_with(&self, arguments: &[&str], environment_version: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_yckr"))
+    fn write_pin(&self, folder: &Path, text: &str) {
+        fs::create_dir_all(folder).expect("pin folder");
+        fs::write(folder.join("yckr.lock"), text).expect("pin file");
+    }
+
+    fn command_in(&self, folder: &Path, arguments: &[&str]) -> Command {
+        fs::create_dir_all(folder).expect("working folder");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yckr"));
+        command
             .args(arguments)
+            .current_dir(folder)
             .env("YCKR_CACHE_DIR", self.root.join("cache"))
-            .env("YCKR_KW_VERSION", environment_version)
             .env("SANDBOX", &self.root)
-            .output()
-            .expect("run yckr")
+            .env_remove("YCKR_KW_VERSION");
+        command
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_yckr"));
-        command
-            .arg("--kw")
-            .arg("build")
-            .env("YCKR_CACHE_DIR", self.root.join("cache"))
-            .env("YCKR_KW_VERSION", Self::VERSION)
-            .env("SANDBOX", &self.root);
-        command
+        self.command_in(
+            &self.root,
+            &["--kw", "--kw-version", Self::VERSION, "build"],
+        )
     }
 
     fn run(&self) -> Output {
         self.command().output().expect("run yckr")
+    }
+
+    fn run_in(&self, folder: &Path, arguments: &[&str]) -> Output {
+        self.command_in(folder, arguments)
+            .output()
+            .expect("run yckr")
     }
 
     fn start(&self) -> Child {
@@ -93,6 +104,13 @@ impl Sandbox {
         }
         false
     }
+
+    fn ran(&self) -> String {
+        fs::read_to_string(self.file("ran"))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
 }
 
 impl Drop for Sandbox {
@@ -102,8 +120,37 @@ impl Drop for Sandbox {
     }
 }
 
+fn engine_script(body: &str) -> String {
+    format!("#!/bin/sh\n{body}\n")
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn platform() -> String {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => other,
+    };
+    format!("{}-{arch}", std::env::consts::OS)
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn pin_sandbox(name: &str) -> Sandbox {
+    let sandbox = Sandbox::new(name, "echo \"pinned $*\" > \"$SANDBOX/ran\"");
+    sandbox.add_version(
+        Sandbox::OTHER_VERSION,
+        "echo \"other $*\" > \"$SANDBOX/ran\"",
+    );
+    sandbox
 }
 
 #[test]
@@ -126,11 +173,10 @@ fn the_engine_exit_code_reaches_the_caller() {
 
 #[test]
 fn the_engine_gets_the_arguments_without_the_product_flag() {
-    let sandbox = Sandbox::new("args", "echo \"$*\" > \"$SANDBOX/args\"");
+    let sandbox = Sandbox::new("args", "echo \"$*\" > \"$SANDBOX/ran\"");
     let output = sandbox.run();
-    let arguments = fs::read_to_string(sandbox.file("args")).expect("engine arguments");
     assert!(output.status.success());
-    assert_eq!(arguments.trim(), "build");
+    assert_eq!(sandbox.ran(), "build");
 }
 
 #[test]
@@ -138,7 +184,7 @@ fn a_changed_engine_file_is_refused_at_start() {
     let sandbox = Sandbox::new("checksum", "touch \"$SANDBOX/ran\"");
     fs::write(
         sandbox.engine(),
-        "#!/bin/sh\ntouch \"$SANDBOX/ran\"\necho changed\n",
+        engine_script("touch \"$SANDBOX/ran\"\necho changed"),
     )
     .expect("change engine");
     let output = sandbox.run();
@@ -199,38 +245,39 @@ fn the_lock_is_free_again_after_the_engine_is_killed() {
     assert!(second.status.success(), "{}", text(&second.stderr));
 }
 
-fn version_flag_sandbox(name: &str) -> Sandbox {
-    let sandbox = Sandbox::new(name, "echo \"flag $*\" > \"$SANDBOX/ran\"");
-    sandbox.add_version("v0.0.0-env", "echo \"environment $*\" > \"$SANDBOX/ran\"");
-    sandbox
-}
-
 #[test]
 fn the_version_flag_selects_the_version_and_its_value_does_not_reach_the_engine() {
-    let sandbox = version_flag_sandbox("flag-two-words");
-    let output = sandbox.run_with(
+    let sandbox = pin_sandbox("flag-two-words");
+    let output = sandbox.run_in(
+        &sandbox.root,
         &["--kw", "--kw-version", Sandbox::VERSION, "build"],
-        "v0.0.0-env",
     );
-    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert_eq!(ran.trim(), "flag build");
+    assert_eq!(sandbox.ran(), "pinned build");
 }
 
 #[test]
 fn the_equals_form_of_the_version_flag_selects_the_version() {
-    let sandbox = version_flag_sandbox("flag-equals");
-    let flag = format!("--kw-version={}", Sandbox::VERSION);
-    let output = sandbox.run_with(&["--kw", &flag, "build"], "v0.0.0-env");
-    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
+    let sandbox = pin_sandbox("flag-equals");
+    let flag = format!("--kw-version={}", Sandbox::OTHER_VERSION);
+    let output = sandbox.run_in(&sandbox.root, &["--kw", &flag, "build"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert_eq!(ran.trim(), "flag build");
+    assert_eq!(sandbox.ran(), "other build");
+}
+
+#[test]
+fn a_leading_v_in_the_version_flag_uses_the_same_cache_folder() {
+    let sandbox = pin_sandbox("flag-v");
+    let flag = format!("--kw-version=v{}", Sandbox::VERSION);
+    let output = sandbox.run_in(&sandbox.root, &["--kw", &flag, "build"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(sandbox.ran(), "pinned build");
 }
 
 #[test]
 fn the_version_flag_without_a_value_is_refused() {
-    let sandbox = version_flag_sandbox("flag-empty");
-    let output = sandbox.run_with(&["--kw", "--kw-version="], "v0.0.0-env");
+    let sandbox = pin_sandbox("flag-empty");
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "--kw-version="]);
     let message = text(&output.stderr);
     assert_eq!(output.status.code(), Some(2));
     assert!(message.contains("--kw-version needs a value"), "{message}");
@@ -238,10 +285,157 @@ fn the_version_flag_without_a_value_is_refused() {
 }
 
 #[test]
-fn without_the_version_flag_the_environment_selects_the_version() {
-    let sandbox = version_flag_sandbox("environment");
-    let output = sandbox.run_with(&["--kw", "build"], "v0.0.0-env");
-    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
+fn latest_is_refused_as_a_version() {
+    let sandbox = pin_sandbox("latest");
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "--kw-version", "latest", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(message.contains("\"latest\" is not a version"), "{message}");
+}
+
+#[test]
+fn a_start_without_a_version_or_a_pin_is_refused_and_names_both_ways() {
+    let sandbox = pin_sandbox("no-pin");
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("no KWYCKR engine version for this start"),
+        "{message}"
+    );
+    assert!(message.contains("--kw-version <version>"), "{message}");
+    assert!(
+        message.contains("([engines] kw = \"<version>\")"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&sandbox.root.display().to_string()),
+        "{message}"
+    );
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn a_pin_file_with_a_bad_line_is_refused_with_its_line_number() {
+    let sandbox = pin_sandbox("bad-line");
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nkw = 0.0.0-test\n",
+    );
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("yckr.lock:3: the value of kw must be one \"quoted\" string"),
+        "{message}"
+    );
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn a_pin_file_without_the_format_line_is_refused() {
+    let sandbox = pin_sandbox("no-format");
+    sandbox.write_pin(&sandbox.root, "[engines]\nkw = \"0.0.0-test\"\n");
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("yckr.lock:1: the first setting must be format = \"1\""),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_pin_file_without_this_product_names_the_file() {
+    let sandbox = pin_sandbox("other-product");
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nb = \"26.47.03\"\n",
+    );
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("yckr.lock has no kw line in [engines]"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_pinned_version_that_is_cached_starts_without_a_download() {
+    let sandbox = pin_sandbox("pinned-cached");
+    sandbox.write_pin(
+        &sandbox.root,
+        "# engines for this project\nformat = \"1\"\n\n[engines]\nkw = \"v0.0.0-test\"\n",
+    );
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert!(output.status.success(), "{message}");
+    assert!(!message.contains("downloading"), "{message}");
+    assert_eq!(sandbox.ran(), "pinned build");
+}
+
+#[test]
+fn the_pin_file_is_found_from_a_sub_folder_of_the_project() {
+    let sandbox = pin_sandbox("pin-above");
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-other\"\n",
+    );
+    let output = sandbox.run_in(&sandbox.root.join("src/pages"), &["--kw", "build"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert_eq!(ran.trim(), "environment build");
+    assert_eq!(sandbox.ran(), "other build");
+}
+
+#[test]
+fn a_pin_file_above_the_project_root_is_not_used() {
+    let sandbox = pin_sandbox("pin-outside");
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-other\"\n",
+    );
+    let project = sandbox.root.join("project");
+    fs::create_dir_all(project.join(".git")).expect("inner project root");
+    let output = sandbox.run_in(&project, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        message.contains("no KWYCKR engine version for this start"),
+        "{message}"
+    );
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn the_version_flag_wins_over_the_pin_file() {
+    let sandbox = pin_sandbox("flag-over-pin");
+    sandbox.write_pin(
+        &sandbox.root,
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-other\"\n",
+    );
+    let output = sandbox.run_in(
+        &sandbox.root,
+        &["--kw", "--kw-version", Sandbox::VERSION, "build"],
+    );
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(sandbox.ran(), "pinned build");
+}
+
+#[test]
+fn a_cached_engine_that_differs_from_the_pinned_checksum_is_refused() {
+    let sandbox = pin_sandbox("pinned-mismatch");
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-test\"\n[sha256.kw]\n{} = \"{}\"\n",
+        platform(),
+        "0".repeat(64)
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_in(&sandbox.root, &["--kw", "build"]);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        message.contains("does not match the SHA-256 in yckr.lock"),
+        "{message}"
+    );
+    assert!(!sandbox.file("ran").exists());
 }

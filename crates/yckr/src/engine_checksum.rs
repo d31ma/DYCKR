@@ -34,6 +34,19 @@ impl EngineChecksum {
         Self::compare(binary, expected.trim(), &actual)
     }
 
+    pub fn verify_pinned(binary: &Path, pinned: &str) -> Result<(), String> {
+        let bytes = fs::read(binary).map_err(|error| format!("{}: {error}", binary.display()))?;
+        let actual = Self::of_bytes(&bytes);
+        if actual == pinned {
+            return Ok(());
+        }
+        Err(format!(
+            "the cached engine {} does not match the SHA-256 in yckr.lock (pinned {pinned}, got {actual}); check the pin, or remove the folder {} and run again",
+            binary.display(),
+            binary.parent().unwrap_or(binary).display()
+        ))
+    }
+
     fn compare(binary: &Path, expected: &str, actual: &str) -> Result<(), String> {
         if expected == actual {
             return Ok(());
