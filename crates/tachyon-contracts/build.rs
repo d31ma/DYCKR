@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = Path::new("../../VERSION");
+    let path = Path::new("VERSION");
     println!("cargo:rerun-if-changed={}", path.display());
 
     let source = fs::read_to_string(path)?;

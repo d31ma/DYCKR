@@ -104,22 +104,16 @@ macro_rules! contract {
             name: $name,
             id: concat!("https://tachyon.del.ma/schema/", $name, "/v", $version),
             major_version: $version,
-            schema: include_str!(concat!(
-                "../../../api/",
-                $name,
-                "/v",
-                $version,
-                "/schema.json"
-            )),
+            schema: include_str!(concat!("../api/", $name, "/v", $version, "/schema.json")),
             valid_example: include_str!(concat!(
-                "../../../api/",
+                "../api/",
                 $name,
                 "/v",
                 $version,
                 "/examples/valid.json"
             )),
             invalid_example: include_str!(concat!(
-                "../../../api/",
+                "../api/",
                 $name,
                 "/v",
                 $version,
@@ -480,5 +474,46 @@ mod tests {
             HandlerEnvelope::Cancel(cancel)
         );
         Ok(())
+    }
+
+    #[test]
+    fn the_crate_version_file_matches_the_repository_version_file() -> io::Result<()> {
+        let root = std::fs::read_to_string(repository_file("VERSION"))?;
+        assert_eq!(include_str!("../VERSION"), root);
+        assert_eq!(super::PRODUCT_VERSION, root.trim());
+        Ok(())
+    }
+
+    #[test]
+    fn every_contract_file_in_the_crate_matches_the_repository_api_folder() -> io::Result<()> {
+        let mismatches = contract_files_that_differ_from_the_repository()?;
+        assert_eq!(mismatches, Vec::<String>::new());
+        Ok(())
+    }
+
+    fn repository_file(relative: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(relative)
+    }
+
+    fn contract_files_that_differ_from_the_repository() -> io::Result<Vec<String>> {
+        let mut mismatches = Vec::new();
+        for contract in &CONTRACTS {
+            let folder = format!("api/{}/v{}", contract.name, contract.major_version);
+            let files = [
+                ("schema.json", contract.schema),
+                ("examples/valid.json", contract.valid_example),
+                ("examples/invalid.json", contract.invalid_example),
+            ];
+            for (file, embedded) in files {
+                let path = format!("{folder}/{file}");
+                let root = std::fs::read_to_string(repository_file(&path))?;
+                if root != embedded {
+                    mismatches.push(path);
+                }
+            }
+        }
+        Ok(mismatches)
     }
 }
