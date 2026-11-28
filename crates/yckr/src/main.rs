@@ -7,6 +7,7 @@
 mod engine_checksum;
 mod engine_lock;
 mod engine_start;
+mod launch_arguments;
 
 use std::env;
 use std::fs;
@@ -16,6 +17,7 @@ use std::process::ExitCode;
 use engine_checksum::EngineChecksum;
 use engine_lock::EngineLock;
 use engine_start::EngineStart;
+use launch_arguments::LaunchArguments;
 
 const GITHUB: &str = "https://github.com/d31ma";
 
@@ -53,13 +55,14 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let version = match requested_version(&args, product) {
-        Ok(v) => v,
+    let arguments = match LaunchArguments::parse(&args, product.flag) {
+        Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(2);
         }
     };
+    let version = requested_version(arguments.version, product);
     let version = match resolve_version(product, &version) {
         Ok(v) => v,
         Err(e) => {
@@ -75,17 +78,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let rest: Vec<String> = args
-        .into_iter()
-        .filter(|a| {
-            a != &format!("--{}", product.flag)
-                && !(a.starts_with(&format!("--{}-version", product.flag))
-                    || a == "--version"
-                    || a == "-v")
-        })
-        .collect();
-
-    EngineStart::run(&bin, rest, &lock)
+    EngineStart::run(&bin, arguments.rest, &lock)
 }
 
 fn locked_engine(product: &Product, version: &str) -> Result<(EngineLock, PathBuf), String> {
@@ -97,19 +90,9 @@ fn locked_engine(product: &Product, version: &str) -> Result<(EngineLock, PathBu
     Ok((lock, bin))
 }
 
-fn requested_version(args: &[String], product: &Product) -> Result<String, String> {
-    let key = format!("--{}-version", product.flag);
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == &key {
-            return iter
-                .next()
-                .cloned()
-                .ok_or_else(|| format!("{key} needs a value"));
-        }
-    }
+fn requested_version(from_flag: Option<String>, product: &Product) -> String {
     let env_key = format!("YCKR_{}_VERSION", product.flag.to_uppercase());
-    Ok(env::var(env_key).unwrap_or_else(|_| "latest".into()))
+    from_flag.unwrap_or_else(|| env::var(env_key).unwrap_or_else(|_| "latest".into()))
 }
 
 fn resolve_version(product: &Product, requested: &str) -> Result<String, String> {

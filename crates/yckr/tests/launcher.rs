@@ -24,36 +24,44 @@ impl Sandbox {
         let root =
             std::env::temp_dir().join(format!("yckr-test-{name}-{}-{nanos}", std::process::id()));
         let sandbox = Self { root };
-        fs::create_dir_all(sandbox.engine_folder()).expect("engine folder");
-        sandbox.write_engine(engine_body);
+        sandbox.add_version(Self::VERSION, engine_body);
         sandbox
     }
 
-    fn engine_folder(&self) -> PathBuf {
-        self.root.join("cache/kw").join(Self::VERSION)
+    fn engine_folder_of(&self, version: &str) -> PathBuf {
+        self.root.join("cache/kw").join(version)
     }
 
     fn engine(&self) -> PathBuf {
-        self.engine_folder().join("kwyckr")
+        self.engine_folder_of(Self::VERSION).join("kwyckr")
     }
 
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
 
-    fn write_engine(&self, body: &str) {
+    fn add_version(&self, version: &str, body: &str) {
+        let folder = self.engine_folder_of(version);
+        fs::create_dir_all(&folder).expect("engine folder");
         let script = format!("#!/bin/sh\n{body}\n");
-        fs::write(self.engine(), &script).expect("engine script");
-        fs::set_permissions(self.engine(), fs::Permissions::from_mode(0o755)).expect("engine mode");
+        let engine = folder.join("kwyckr");
+        fs::write(&engine, &script).expect("engine script");
+        fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("engine mode");
         let digest: String = Sha256::digest(script.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        fs::write(
-            self.engine_folder().join("kwyckr.sha256"),
-            format!("{digest}\n"),
-        )
-        .expect("engine record");
+        fs::write(folder.join("kwyckr.sha256"), format!("{digest}\n")).expect("engine record");
+    }
+
+    fn run_with(&self, arguments: &[&str], environment_version: &str) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_yckr"))
+            .args(arguments)
+            .env("YCKR_CACHE_DIR", self.root.join("cache"))
+            .env("YCKR_KW_VERSION", environment_version)
+            .env("SANDBOX", &self.root)
+            .output()
+            .expect("run yckr")
     }
 
     fn command(&self) -> Command {
@@ -189,4 +197,51 @@ fn the_lock_is_free_again_after_the_engine_is_killed() {
     let second = sandbox.run();
     assert!(started);
     assert!(second.status.success(), "{}", text(&second.stderr));
+}
+
+fn version_flag_sandbox(name: &str) -> Sandbox {
+    let sandbox = Sandbox::new(name, "echo \"flag $*\" > \"$SANDBOX/ran\"");
+    sandbox.add_version("v0.0.0-env", "echo \"environment $*\" > \"$SANDBOX/ran\"");
+    sandbox
+}
+
+#[test]
+fn the_version_flag_selects_the_version_and_its_value_does_not_reach_the_engine() {
+    let sandbox = version_flag_sandbox("flag-two-words");
+    let output = sandbox.run_with(
+        &["--kw", "--kw-version", Sandbox::VERSION, "build"],
+        "v0.0.0-env",
+    );
+    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(ran.trim(), "flag build");
+}
+
+#[test]
+fn the_equals_form_of_the_version_flag_selects_the_version() {
+    let sandbox = version_flag_sandbox("flag-equals");
+    let flag = format!("--kw-version={}", Sandbox::VERSION);
+    let output = sandbox.run_with(&["--kw", &flag, "build"], "v0.0.0-env");
+    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(ran.trim(), "flag build");
+}
+
+#[test]
+fn the_version_flag_without_a_value_is_refused() {
+    let sandbox = version_flag_sandbox("flag-empty");
+    let output = sandbox.run_with(&["--kw", "--kw-version="], "v0.0.0-env");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(message.contains("--kw-version needs a value"), "{message}");
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
+fn without_the_version_flag_the_environment_selects_the_version() {
+    let sandbox = version_flag_sandbox("environment");
+    let output = sandbox.run_with(&["--kw", "build"], "v0.0.0-env");
+    let ran = fs::read_to_string(sandbox.file("ran")).expect("engine ran");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(ran.trim(), "environment build");
 }
