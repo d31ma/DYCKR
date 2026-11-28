@@ -29,12 +29,6 @@ class LocalRegistryPublisher:
         "dyckr",
         "dyckr-source",
     )
-    OUTSIDE_FILES_CRATE: str = "tachyon-contracts"
-    VERSION_FILE_OLD: str = 'Path::new("../../VERSION")'
-    VERSION_FILE_NEW: str = 'Path::new("VERSION")'
-    API_FOLDER_OLD: str = '"../../../api/"'
-    API_FOLDER_NEW: str = '"../api/"'
-    API_FOLDER_USES: int = 3
     EXIT_REFUSED: int = 3
 
     def __init__(self, repository: pathlib.Path, revision: str, registry: pathlib.Path, test_registry: bool) -> None:
@@ -75,7 +69,6 @@ class LocalRegistryPublisher:
             export = self.export_commit(sha, work_folder)
             staging = self.prepare_staging(work_folder)
             self.rewrite_manifests(export, version)
-            self.copy_outside_files(export)
             self.write_cargo_config(export, staging)
             order = self.dependency_order(export)
             packages = self.package_all(export, work_folder, staging, version, order)
@@ -168,19 +161,6 @@ class LocalRegistryPublisher:
             lambda match: f'{{ path = "../{match.group(1)}", version = "={version}", registry = "{self.REGISTRY_NAME}"',
             with_publish,
         )
-
-    def copy_outside_files(self, export: pathlib.Path) -> None:
-        crate = export / "crates" / self.OUTSIDE_FILES_CRATE
-        self.replace_exactly(crate / "build.rs", self.VERSION_FILE_OLD, self.VERSION_FILE_NEW, 1)
-        shutil.copyfile(export / "VERSION", crate / "VERSION")
-        self.replace_exactly(crate / "src" / "lib.rs", self.API_FOLDER_OLD, self.API_FOLDER_NEW, self.API_FOLDER_USES)
-        shutil.copytree(export / "api", crate / "api")
-
-    def replace_exactly(self, path: pathlib.Path, old: str, new: str, count: int) -> None:
-        text = path.read_text()
-        if text.count(old) != count:
-            self.fail(f"{path.name} of {self.OUTSIDE_FILES_CRATE} no longer has {old} {count} times; update this script.")
-        path.write_text(text.replace(old, new))
 
     def write_cargo_config(self, export: pathlib.Path, staging: pathlib.Path) -> None:
         config = export / ".cargo" / "config.toml"
