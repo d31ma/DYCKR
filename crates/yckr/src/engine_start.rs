@@ -15,7 +15,9 @@ impl EngineStart {
     #[cfg(not(unix))]
     pub fn run(binary: &Path, arguments: Vec<String>) -> ExitCode {
         match Command::new(binary).args(arguments).status() {
-            Ok(status) => crate::product_exit::ProductExit::from_status(status).exit_code(),
+            Ok(status) => {
+                ExitCode::from(crate::product_exit::ProductExit::from_status(status).code)
+            }
             Err(error) => {
                 eprintln!("yckr: cannot run {}: {error}", binary.display());
                 ExitCode::from(1)

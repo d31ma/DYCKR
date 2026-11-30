@@ -21,12 +21,42 @@ impl TestProduct {
     const DEFAULT_PORT: &'static str = "41234";
 
     fn from_environment() -> Self {
+        let name = Self::own_name();
+        let mode = env::var(format!("YCKR_TEST_MODE_{}", name.to_uppercase()))
+            .or_else(|_| env::var("YCKR_TEST_MODE"))
+            .unwrap_or_else(|_| String::from("serve"));
         Self {
-            name: env::var("YCKR_TEST_NAME").unwrap_or_else(|_| String::from("kwyckr")),
-            mode: env::var("YCKR_TEST_MODE").unwrap_or_else(|_| String::from("serve")),
+            name,
+            mode,
             sandbox: PathBuf::from(env::var("SANDBOX").unwrap_or_default()),
             arguments: env::args().skip(1).collect(),
         }
+    }
+
+    fn own_name() -> String {
+        env::args()
+            .next()
+            .and_then(|path| {
+                PathBuf::from(path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .filter(|name| name == "kwyckr" || name == "kyckr")
+            .or_else(|| env::var("YCKR_TEST_NAME").ok())
+            .unwrap_or_else(|| String::from("kwyckr"))
+    }
+
+    fn run_short_command(&self) {
+        let command = self.arguments.first().cloned().unwrap_or_default();
+        if command != "test" && command != "doctor" {
+            return;
+        }
+        self.record("order", &format!("{} {command}", self.name));
+        let code = env::var(format!("YCKR_TEST_EXIT_{}", self.name.to_uppercase()))
+            .ok()
+            .and_then(|code| code.parse().ok())
+            .unwrap_or(0);
+        exit(code);
     }
 
     fn record(&self, file: &str, text: &str) {
@@ -83,7 +113,9 @@ impl TestProduct {
     }
 
     fn run(&self) {
+        self.run_short_command();
         self.record("runs", &self.arguments.join(" "));
+        self.record("order", &format!("{} start", self.name));
         if self.mode == "exit-before-ready" {
             exit(5);
         }
@@ -143,6 +175,8 @@ impl TestProduct {
         Self::send(stream, &Self::event("starting", None));
         Self::send(stream, &Self::event("ready", Some(&self.address())));
         self.record("ready", "");
+        self.record(&format!("ready-{}", self.name), "");
+        self.record("order", &format!("{} ready", self.name));
         self.watch_stdin();
         self.follow_mode(stream, reader);
     }
@@ -160,6 +194,7 @@ impl TestProduct {
         match self.mode.as_str() {
             "crash" => Self::end_after(Duration::from_millis(300), 3),
             "finish" => Self::end_after(Duration::from_millis(300), 0),
+            "fail-after-ready" => Self::end_after(Duration::from_millis(300), 9),
             _ => self.serve(stream, reader),
         }
     }
@@ -197,6 +232,7 @@ impl TestProduct {
     fn stop(&self, stream: &mut TcpStream) {
         Self::send(stream, &Self::event("stopping", None));
         self.record("stopped", "");
+        self.record(&format!("stopped-{}", self.name), "");
         exit(0);
     }
 }

@@ -5,6 +5,7 @@ use tachyon_contracts::{
     LauncherFlags, LauncherMessage, LauncherShutdown, ProductEvent, ProductName, ProductState,
 };
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::control_connection::ControlConnection;
@@ -18,12 +19,15 @@ use crate::status_lines::StatusLines;
 use crate::status_poll::StatusPoll;
 use crate::stop_signal::StopSignal;
 use crate::supervised_product::SupervisedProduct;
+use crate::supervisor_hooks::SupervisorHooks;
 
 pub struct Supervisor {
     product: SupervisedProduct,
     lines: StatusLines,
     restarts: RestartPolicy,
     port: Option<u16>,
+    ready: Option<watch::Sender<Option<String>>>,
+    external_stop: Option<watch::Receiver<bool>>,
 }
 
 impl Supervisor {
@@ -38,25 +42,30 @@ impl Supervisor {
             .build();
         runtime.map_or_else(
             |error| Self::fail(&format!("cannot start the supervisor: {error}")),
-            |runtime| runtime.block_on(Self::new(product).supervise()),
+            |runtime| {
+                let supervisor = Self::new(product, SupervisorHooks::default());
+                ExitCode::from(runtime.block_on(supervisor.supervise()))
+            },
         )
     }
 
-    fn new(product: SupervisedProduct) -> Self {
+    pub fn new(product: SupervisedProduct, hooks: SupervisorHooks) -> Self {
         let lines = StatusLines::new(product.name, product.quiet);
         Self {
             product,
             lines,
             restarts: RestartPolicy::new(),
             port: None,
+            ready: hooks.ready,
+            external_stop: hooks.stop,
         }
     }
 
-    async fn supervise(mut self) -> ExitCode {
-        let setup = Self::setup().await;
+    pub async fn supervise(mut self) -> u8 {
+        let setup = Self::setup(self.external_stop.take()).await;
         let (listener, mut stop) = match setup {
             Ok(setup) => setup,
-            Err(message) => return Self::fail(&message),
+            Err(message) => return Self::report(&message),
         };
         self.lines.running(
             &self.product.version,
@@ -71,18 +80,20 @@ impl Supervisor {
         }
     }
 
-    async fn setup() -> Result<(TcpListener, StopSignal), String> {
+    async fn setup(
+        external_stop: Option<watch::Receiver<bool>>,
+    ) -> Result<(TcpListener, StopSignal), String> {
         let listener = TcpListener::bind(Self::LOOPBACK)
             .await
             .map_err(|error| format!("cannot open the control address: {error}"))?;
-        let stop = StopSignal::listen()?;
+        let stop = StopSignal::listen(external_stop)?;
         Ok((listener, stop))
     }
 
-    async fn after(&mut self, end: RunEnd, stop: &mut StopSignal) -> Option<ExitCode> {
+    async fn after(&mut self, end: RunEnd, stop: &mut StopSignal) -> Option<u8> {
         match end {
-            RunEnd::Stopped(exit) => Some(exit.exit_code()),
-            RunEnd::FailedStart(message) => Some(Self::fail(&message)),
+            RunEnd::Stopped(exit) => Some(exit.code),
+            RunEnd::FailedStart(message) => Some(Self::report(&message)),
             RunEnd::Exited {
                 exit,
                 was_ready,
@@ -97,9 +108,9 @@ impl Supervisor {
         was_ready: bool,
         ran_for: Duration,
         stop: &mut StopSignal,
-    ) -> Option<ExitCode> {
-        if Self::ends_launcher(exit, was_ready) {
-            return Some(exit.exit_code());
+    ) -> Option<u8> {
+        if Self::ends_launcher(exit, was_ready, self.product.restarts) {
+            return Some(exit.code);
         }
         let delay = self
             .restarts
@@ -107,8 +118,14 @@ impl Supervisor {
         self.wait_or_stop(exit, delay, stop).await
     }
 
-    fn ends_launcher(exit: ProductExit, was_ready: bool) -> bool {
-        [exit.is_success(), exit.stopped_by_user, !was_ready].contains(&true)
+    fn ends_launcher(exit: ProductExit, was_ready: bool, restarts: bool) -> bool {
+        [
+            exit.is_success(),
+            exit.stopped_by_user,
+            !was_ready,
+            !restarts,
+        ]
+        .contains(&true)
     }
 
     async fn wait_or_stop(
@@ -116,15 +133,15 @@ impl Supervisor {
         exit: ProductExit,
         delay: Option<Duration>,
         stop: &mut StopSignal,
-    ) -> Option<ExitCode> {
+    ) -> Option<u8> {
         let Some(delay) = delay else {
             self.lines.give_up(exit);
-            return Some(exit.exit_code());
+            return Some(exit.code);
         };
         self.lines.restart(exit, delay);
         tokio::select! {
             () = tokio::time::sleep(delay) => None,
-            () = stop.received() => Some(exit.exit_code()),
+            () = stop.received() => Some(exit.code),
         }
     }
 
@@ -274,7 +291,15 @@ impl Supervisor {
     fn handle_event(&mut self, event: &ProductEvent) -> bool {
         self.learn_port(event);
         self.lines.event(event);
+        self.announce_ready(event);
         Self::is_ready(event.state)
+    }
+
+    fn announce_ready(&self, event: &ProductEvent) {
+        let address = event.address.clone().unwrap_or_default();
+        if let (Some(ready), true) = (&self.ready, Self::is_ready(event.state)) {
+            ready.send_replace(Some(address));
+        }
     }
 
     fn handle_status(&mut self, answered: bool, status: &tachyon_contracts::ProductStatus) -> bool {
@@ -339,7 +364,11 @@ impl Supervisor {
     }
 
     fn fail(message: &str) -> ExitCode {
+        ExitCode::from(Self::report(message))
+    }
+
+    fn report(message: &str) -> u8 {
         eprintln!("yckr: {message}");
-        ExitCode::from(1)
+        1
     }
 }

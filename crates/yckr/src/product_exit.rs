@@ -1,4 +1,4 @@
-use std::process::{ExitCode, ExitStatus};
+use std::process::ExitStatus;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProductExit {
@@ -25,10 +25,6 @@ impl ProductExit {
             code: Self::FAILURE,
             stopped_by_user: false,
         }
-    }
-
-    pub fn exit_code(self) -> ExitCode {
-        ExitCode::from(self.code)
     }
 
     pub fn is_success(self) -> bool {

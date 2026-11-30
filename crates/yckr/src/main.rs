@@ -5,8 +5,12 @@
 //! SHA-256-verifies it from its GitHub release when it is not cached, then runs it
 //! with the remaining arguments. Long-running commands (`--kw serve|dev|preview|start`,
 //! `--k serve`) stay supervised by yckr through api/launcher-protocol/v1; every other
-//! command replaces yckr with the engine. It owns no product code.
+//! command replaces yckr with the engine. `yckr --kw --k start|serve|dev|preview <root>`
+//! starts kyckr, waits for it, then starts kwyckr and supervises both; `test` and `doctor`
+//! run kyckr, then kwyckr. It owns no product code.
 
+mod combined_form;
+mod combined_supervisor;
 mod control_connection;
 mod control_message;
 mod control_token;
@@ -22,12 +26,14 @@ mod product_exit;
 mod product_process;
 mod restart_policy;
 mod run_end;
+mod sequential_run;
 mod status_lines;
 mod status_poll;
 mod stop_signal;
 mod supervised_product;
 mod supervision;
 mod supervisor;
+mod supervisor_hooks;
 mod version_line;
 
 use std::env;
@@ -35,6 +41,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use tachyon_contracts::LauncherRefusals;
+
+use combined_form::CombinedForm;
+use combined_supervisor::CombinedSupervisor;
 use engine_checksum::EngineChecksum;
 use engine_download::EngineDownload;
 use engine_lock::EngineLock;
@@ -43,6 +53,7 @@ use engine_start::EngineStart;
 use engine_version::EngineVersion;
 use launch_arguments::LaunchArguments;
 use pin_file::PinFile;
+use sequential_run::SequentialRun;
 use supervised_product::SupervisedProduct;
 use supervision::Supervision;
 use supervisor::Supervisor;
@@ -58,6 +69,9 @@ struct Choice {
     version: String,
     pinned_checksum: Option<String>,
 }
+
+const FRONTEND: &Product = &PRODUCTS[0];
+const BACKEND: &Product = &PRODUCTS[1];
 
 const PRODUCTS: [Product; 3] = [
     Product {
@@ -77,8 +91,18 @@ const PRODUCTS: [Product; 3] = [
     },
 ];
 
+struct Prepared {
+    flag_version: Option<String>,
+    arguments: Vec<String>,
+    quiet: bool,
+    restarts: bool,
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    if CombinedForm::requested(&args) {
+        return combined(&args);
+    }
     let Some(product) = PRODUCTS
         .iter()
         .find(|p| args.iter().any(|a| a == &format!("--{}", p.flag)))
@@ -93,45 +117,114 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let choice = match choose_version(product, arguments.version.as_deref()) {
-        Ok(choice) => choice,
+    let supervised = Supervision::applies(product.flag, arguments.command());
+    let prepared = Prepared {
+        flag_version: arguments.version,
+        arguments: arguments.rest,
+        quiet: arguments.quiet,
+        restarts: true,
+    };
+    let engine = match prepare(product, prepared) {
+        Ok(engine) => engine,
+        Err((code, e)) => {
+            eprintln!("yckr: {e}");
+            return ExitCode::from(code);
+        }
+    };
+
+    if supervised {
+        return Supervisor::run(engine);
+    }
+    if !engine.quiet {
+        eprintln!(
+            "{}",
+            VersionLine::text(
+                engine.name,
+                &engine.version,
+                &engine.checksum,
+                &engine.binary
+            )
+        );
+    }
+    EngineStart::run(&engine.binary, engine.arguments)
+}
+
+fn combined(args: &[String]) -> ExitCode {
+    let parsed = LaunchArguments::parse(args, FRONTEND.flag).and_then(|frontend| {
+        Ok((
+            LaunchArguments::parse(&frontend.rest, BACKEND.flag)?,
+            frontend,
+        ))
+    });
+    let (backend_arguments, frontend_arguments) = match parsed {
+        Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(2);
         }
     };
-    let pinned = choice.pinned_checksum.as_deref();
-    if let Err(e) = EngineDownload::require_pin_for_other_host(product.flag, product.engine, pinned)
-    {
-        eprintln!("yckr: {e}");
-        return ExitCode::from(2);
+    let rest = backend_arguments.rest;
+    if let Some(refusal) = CombinedForm::refusal(&rest) {
+        eprintln!("yckr: {refusal}");
+        return ExitCode::from(LauncherRefusals::EXIT_CODE.try_into().unwrap_or(2));
     }
-    let bin = match checked_engine(product, &choice) {
-        Ok(found) => found,
-        Err(e) => {
+    let quiet = frontend_arguments.quiet || backend_arguments.quiet;
+    let sequential = CombinedForm::runs_in_sequence(&rest);
+    let backend_rest = if sequential {
+        rest.clone()
+    } else {
+        CombinedForm::backend_arguments(&rest)
+    };
+    let engines = prepare(
+        BACKEND,
+        Prepared {
+            flag_version: backend_arguments.version,
+            arguments: backend_rest,
+            quiet,
+            restarts: true,
+        },
+    )
+    .and_then(|backend| {
+        let frontend = prepare(
+            FRONTEND,
+            Prepared {
+                flag_version: frontend_arguments.version,
+                arguments: rest,
+                quiet,
+                restarts: false,
+            },
+        )?;
+        Ok((backend, frontend))
+    });
+    let (backend, frontend) = match engines {
+        Ok(engines) => engines,
+        Err((code, e)) => {
             eprintln!("yckr: {e}");
-            return ExitCode::from(1);
+            return ExitCode::from(code);
         }
     };
-    let checksum = recorded_checksum(&bin);
+    if sequential {
+        return SequentialRun::run([&backend, &frontend]);
+    }
+    CombinedSupervisor::run(backend, frontend)
+}
 
-    if Supervision::applies(product.flag, arguments.command()) {
-        return Supervisor::run(SupervisedProduct {
-            name: product.engine,
-            binary: bin,
-            arguments: arguments.rest,
-            version: choice.version,
-            checksum,
-            quiet: arguments.quiet,
-        });
-    }
-    if !arguments.quiet {
-        eprintln!(
-            "{}",
-            VersionLine::text(product.engine, &choice.version, &checksum, &bin)
-        );
-    }
-    EngineStart::run(&bin, arguments.rest)
+fn prepare(product: &Product, prepared: Prepared) -> Result<SupervisedProduct, (u8, String)> {
+    let choice = choose_version(product, prepared.flag_version.as_deref()).map_err(|e| (2, e))?;
+    let pinned = choice.pinned_checksum.as_deref();
+    EngineDownload::require_pin_for_other_host(product.flag, product.engine, pinned)
+        .map_err(|e| (2, e))?;
+    let binary = checked_engine(product, &choice).map_err(|e| (1, e))?;
+    let checksum = recorded_checksum(&binary);
+    Ok(SupervisedProduct {
+        name: product.engine,
+        binary,
+        arguments: prepared.arguments,
+        version: choice.version,
+        checksum,
+        quiet: prepared.quiet,
+        restarts: prepared.restarts,
+    })
 }
 
 fn launcher_only(args: &[String]) -> ExitCode {

@@ -88,6 +88,35 @@ impl Sandbox {
             .expect("run yckr")
     }
 
+    fn combined(&self, command: &str, extra: &[&str], modes: &[(&str, &str)]) -> Command {
+        let mut arguments = vec![
+            "--kw",
+            "--kw-version",
+            Self::VERSION,
+            "--k",
+            "--k-version",
+            Self::VERSION,
+            command,
+        ];
+        arguments.extend_from_slice(extra);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yckr"));
+        command
+            .args(arguments)
+            .current_dir(&self.root)
+            .env("YCKR_CACHE_DIR", self.root.join("cache"))
+            .env("SANDBOX", &self.root)
+            .env_remove("YCKR_TEST_NAME")
+            .env_remove("YCKR_TEST_MODE")
+            .env_remove("YCKR_RELEASE_BASE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, value) in modes {
+            command.env(name, value);
+        }
+        command
+    }
+
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
@@ -306,4 +335,136 @@ fn the_engine_lock_does_not_stop_a_second_launcher_of_the_same_version() {
     let second_output = Sandbox::stop(second);
     assert_eq!(first_output.status.code(), Some(0));
     assert_eq!(second_output.status.code(), Some(0));
+}
+
+#[test]
+fn the_combined_form_starts_the_backend_first_and_the_frontend_after_it_is_ready() {
+    let sandbox = Sandbox::new("combined");
+    let child = sandbox
+        .combined("serve", &["."], &[])
+        .spawn()
+        .expect("start yckr");
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready-kwyckr").exists()));
+    let output = Sandbox::stop(child);
+    let order: Vec<String> = sandbox.text("order").lines().map(String::from).collect();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        order,
+        ["kyckr start", "kyckr ready", "kwyckr start", "kwyckr ready"],
+        "{order:?}"
+    );
+    assert!(sandbox.file("stopped-kyckr").exists());
+    assert!(sandbox.file("stopped-kwyckr").exists());
+}
+
+#[test]
+fn the_combined_backend_gets_serve_and_the_root_only() {
+    let sandbox = Sandbox::new("combined-arguments");
+    let child = sandbox
+        .combined("dev", &["./shop", "--open"], &[])
+        .spawn()
+        .expect("start yckr");
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready-kwyckr").exists()));
+    let _ = Sandbox::stop(child);
+    let runs = sandbox.text("runs");
+    let backend = runs.lines().next().unwrap_or_default();
+    let frontend = runs.lines().nth(1).unwrap_or_default();
+    assert!(backend.starts_with("serve ./shop --control "), "{runs}");
+    assert!(
+        frontend.starts_with("dev ./shop --open --control "),
+        "{runs}"
+    );
+}
+
+#[test]
+fn when_the_frontend_exits_the_backend_stops_and_its_code_is_the_result() {
+    let sandbox = Sandbox::new("combined-frontend-exit");
+    let output = sandbox
+        .combined(
+            "serve",
+            &["."],
+            &[("YCKR_TEST_MODE_KWYCKR", "fail-after-ready")],
+        )
+        .output()
+        .expect("run yckr");
+    assert_eq!(output.status.code(), Some(9), "{}", text(&output.stderr));
+    assert!(sandbox.file("stopped-kyckr").exists());
+}
+
+#[test]
+fn when_the_backend_cannot_start_the_frontend_never_starts() {
+    let sandbox = Sandbox::new("combined-backend-fails");
+    let output = sandbox
+        .combined(
+            "serve",
+            &["."],
+            &[("YCKR_TEST_MODE_KYCKR", "exit-before-ready")],
+        )
+        .output()
+        .expect("run yckr");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(5), "{message}");
+    assert!(
+        message.contains("yckr: kyckr did not get ready (exit 5)"),
+        "{message}"
+    );
+    assert!(!sandbox.text("order").contains("kwyckr"));
+}
+
+#[test]
+fn the_combined_form_refuses_other_commands_production_and_static_preview() {
+    let sandbox = Sandbox::new("combined-refusals");
+    let build = sandbox
+        .combined("build", &["."], &[])
+        .output()
+        .expect("run yckr");
+    let production = sandbox
+        .combined("start", &[".", "--production"], &[])
+        .output()
+        .expect("run yckr");
+    let static_preview = sandbox
+        .combined("preview", &[".", "--static"], &[])
+        .output()
+        .expect("run yckr");
+    assert_eq!(build.status.code(), Some(2));
+    assert!(text(&build.stderr).contains("`--kw --k` applies to start, serve, dev and preview"));
+    assert_eq!(production.status.code(), Some(2));
+    assert_eq!(static_preview.status.code(), Some(2));
+    assert!(!sandbox.file("runs").exists());
+}
+
+#[test]
+fn combined_test_runs_the_backend_then_the_frontend_and_gives_the_first_failure() {
+    let sandbox = Sandbox::new("combined-test");
+    let output = sandbox
+        .combined(
+            "test",
+            &["."],
+            &[
+                ("YCKR_TEST_EXIT_KYCKR", "0"),
+                ("YCKR_TEST_EXIT_KWYCKR", "3"),
+            ],
+        )
+        .output()
+        .expect("run yckr");
+    assert_eq!(output.status.code(), Some(3), "{}", text(&output.stderr));
+    assert_eq!(sandbox.text("order"), "kyckr test\nkwyckr test\n");
+}
+
+#[test]
+fn combined_doctor_runs_both_even_when_the_backend_fails() {
+    let sandbox = Sandbox::new("combined-doctor");
+    let output = sandbox
+        .combined(
+            "doctor",
+            &["."],
+            &[
+                ("YCKR_TEST_EXIT_KYCKR", "4"),
+                ("YCKR_TEST_EXIT_KWYCKR", "3"),
+            ],
+        )
+        .output()
+        .expect("run yckr");
+    assert_eq!(output.status.code(), Some(4), "{}", text(&output.stderr));
+    assert_eq!(sandbox.text("order"), "kyckr doctor\nkwyckr doctor\n");
 }

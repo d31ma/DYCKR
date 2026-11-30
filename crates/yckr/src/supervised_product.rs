@@ -7,4 +7,5 @@ pub struct SupervisedProduct {
     pub version: String,
     pub checksum: String,
     pub quiet: bool,
+    pub restarts: bool,
 }
