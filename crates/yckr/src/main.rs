@@ -1,10 +1,15 @@
 //! yckr — the Vyckr bootstrap dispatcher.
 //!
-//! `yckr --kw|--k|--b [--<flag>-version <v>] <args…>` picks a product engine
+//! `yckr --kw|--k|--b [--<flag>-version <v>] [--quiet] <args…>` picks a product engine
 //! version (from the flag or the project's yckr.lock), downloads and
 //! SHA-256-verifies it from its GitHub release when it is not cached, then runs it
-//! with the remaining arguments. It owns no product code.
+//! with the remaining arguments. Long-running commands (`--kw serve|dev|preview|start`,
+//! `--k serve`) stay supervised by yckr through api/launcher-protocol/v1; every other
+//! command replaces yckr with the engine. It owns no product code.
 
+mod control_connection;
+mod control_message;
+mod control_token;
 mod engine_checksum;
 mod engine_download;
 mod engine_lock;
@@ -13,6 +18,17 @@ mod engine_start;
 mod engine_version;
 mod launch_arguments;
 mod pin_file;
+mod product_exit;
+mod product_process;
+mod restart_policy;
+mod run_end;
+mod status_lines;
+mod status_poll;
+mod stop_signal;
+mod supervised_product;
+mod supervision;
+mod supervisor;
+mod version_line;
 
 use std::env;
 use std::fs;
@@ -27,6 +43,10 @@ use engine_start::EngineStart;
 use engine_version::EngineVersion;
 use launch_arguments::LaunchArguments;
 use pin_file::PinFile;
+use supervised_product::SupervisedProduct;
+use supervision::Supervision;
+use supervisor::Supervisor;
+use version_line::VersionLine;
 
 struct Product {
     flag: &'static str,
@@ -86,15 +106,32 @@ fn main() -> ExitCode {
         eprintln!("yckr: {e}");
         return ExitCode::from(2);
     }
-    let (lock, bin) = match locked_engine(product, &choice) {
+    let bin = match checked_engine(product, &choice) {
         Ok(found) => found,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(1);
         }
     };
+    let checksum = recorded_checksum(&bin);
 
-    EngineStart::run(&bin, arguments.rest, &lock)
+    if Supervision::applies(product.flag, arguments.command()) {
+        return Supervisor::run(SupervisedProduct {
+            name: product.engine,
+            binary: bin,
+            arguments: arguments.rest,
+            version: choice.version,
+            checksum,
+            quiet: arguments.quiet,
+        });
+    }
+    if !arguments.quiet {
+        eprintln!(
+            "{}",
+            VersionLine::text(product.engine, &choice.version, &checksum, &bin)
+        );
+    }
+    EngineStart::run(&bin, arguments.rest)
 }
 
 fn launcher_only(args: &[String]) -> ExitCode {
@@ -103,7 +140,7 @@ fn launcher_only(args: &[String]) -> ExitCode {
         println!("yckr {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] <args…>");
+    eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] [--quiet] <args…>");
     eprintln!("       yckr --version");
     ExitCode::from(2)
 }
@@ -159,16 +196,22 @@ fn missing_version(product: &Product, pin: Option<&Path>, looked_in: &[PathBuf])
     )
 }
 
-fn locked_engine(product: &Product, choice: &Choice) -> Result<(EngineLock, PathBuf), String> {
+fn checked_engine(product: &Product, choice: &Choice) -> Result<PathBuf, String> {
     let dir = cache_dir(product, &choice.version);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let lock = EngineLock::take(&dir)?;
+    let _lock = EngineLock::take(&dir)?;
     let bin = engine_binary(product, choice, &dir)?;
     EngineChecksum::verify(&bin)?;
     if let Some(pinned) = &choice.pinned_checksum {
         EngineChecksum::verify_pinned(&bin, pinned)?;
     }
-    Ok((lock, bin))
+    Ok(bin)
+}
+
+fn recorded_checksum(bin: &Path) -> String {
+    fs::read_to_string(EngineChecksum::record_path(bin))
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default()
 }
 
 fn engine_binary(product: &Product, choice: &Choice, dir: &Path) -> Result<PathBuf, String> {

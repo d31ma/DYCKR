@@ -1,5 +1,8 @@
+use tachyon_contracts::LauncherFlags;
+
 pub struct LaunchArguments {
     pub version: Option<String>,
+    pub quiet: bool,
     pub rest: Vec<String>,
 }
 
@@ -9,6 +12,7 @@ impl LaunchArguments {
         let key = format!("--{flag}-version");
         let mut parsed = Self {
             version: None,
+            quiet: false,
             rest: Vec::new(),
         };
         let mut iter = args.iter();
@@ -16,6 +20,10 @@ impl LaunchArguments {
             parsed.take(arg, &product, &key, &mut iter)?;
         }
         Ok(parsed)
+    }
+
+    pub fn command(&self) -> Option<&str> {
+        self.rest.first().map(String::as_str)
     }
 
     fn take<'a>(
@@ -35,10 +43,18 @@ impl LaunchArguments {
         {
             return self.choose(key, value);
         }
+        self.keep(arg, product, key);
+        Ok(())
+    }
+
+    fn keep(&mut self, arg: &str, product: &str, key: &str) {
+        if arg == LauncherFlags::QUIET {
+            self.quiet = true;
+            return;
+        }
         if arg != product && !arg.starts_with(key) {
             self.rest.push(arg.to_owned());
         }
-        Ok(())
     }
 
     fn choose(&mut self, key: &str, value: &str) -> Result<(), String> {
