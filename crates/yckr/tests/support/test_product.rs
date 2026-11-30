@@ -1,0 +1,194 @@
+use std::env;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::exit;
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+struct TestProduct {
+    name: String,
+    mode: String,
+    sandbox: PathBuf,
+    arguments: Vec<String>,
+}
+
+impl TestProduct {
+    const WRONG_TOKEN: &'static str = "fixture_token_that_is_wrong_000000000000000";
+    const DEFAULT_PORT: &'static str = "41234";
+
+    fn from_environment() -> Self {
+        Self {
+            name: env::var("YCKR_TEST_NAME").unwrap_or_else(|_| String::from("kwyckr")),
+            mode: env::var("YCKR_TEST_MODE").unwrap_or_else(|_| String::from("serve")),
+            sandbox: PathBuf::from(env::var("SANDBOX").unwrap_or_default()),
+            arguments: env::args().skip(1).collect(),
+        }
+    }
+
+    fn record(&self, file: &str, text: &str) {
+        let path = self.sandbox.join(file);
+        let mut existing = fs::read_to_string(&path).unwrap_or_default();
+        existing.push_str(text);
+        existing.push('\n');
+        let _ = fs::write(path, existing);
+    }
+
+    fn value_after(&self, flag: &str) -> Option<String> {
+        let index = self.arguments.iter().position(|argument| argument == flag)?;
+        self.arguments.get(index + 1).cloned()
+    }
+
+    fn address(&self) -> String {
+        let port = self
+            .value_after("--port")
+            .unwrap_or_else(|| String::from(Self::DEFAULT_PORT));
+        format!("127.0.0.1:{port}")
+    }
+
+    fn send(stream: &mut TcpStream, value: &Value) {
+        let _ = stream.write_all(format!("{value}\n").as_bytes());
+    }
+
+    fn hello(&self, token: &str) -> Value {
+        json!({
+            "protocol_version": 1, "kind": "hello", "supported_versions": [1],
+            "product": { "name": self.name, "version": "0.0.0-test", "commit": "abc1234" },
+            "pid": std::process::id(), "token": token
+        })
+    }
+
+    fn event(state: &str, address: Option<&str>) -> Value {
+        let mut event = json!({ "protocol_version": 1, "kind": "event", "state": state });
+        if let Some(address) = address {
+            event["address"] = json!(address);
+        }
+        event
+    }
+
+    fn status(&self, request_id: &str) -> Value {
+        json!({
+            "protocol_version": 1, "kind": "response", "request_id": request_id,
+            "output": {
+                "product": self.name, "version": "0.0.0-test", "state": "serving",
+                "since_ms": 10, "address": self.address()
+            }
+        })
+    }
+
+    fn run(&self) {
+        self.record("runs", &self.arguments.join(" "));
+        if self.mode == "exit-before-ready" {
+            exit(5);
+        }
+        let token = Self::read_token();
+        self.check_secrecy_rules(&token);
+        let control = self.value_after("--control").unwrap_or_default();
+        let Ok(mut stream) = TcpStream::connect(&control) else {
+            exit(6);
+        };
+        self.say_hello(&mut stream, &token);
+        let mut reader = BufReader::new(stream.try_clone().unwrap_or_else(|_| exit(7)));
+        self.record("answer", &Self::read_line(&mut reader));
+        self.after_ready(&mut stream, &mut reader);
+    }
+
+    fn check_secrecy_rules(&self, token: &str) {
+        let in_arguments = self.arguments.iter().any(|argument| argument.contains(token));
+        let in_environment = env::vars().any(|(_, value)| value.contains(token));
+        let token_form = token.len() == 43;
+        self.record(
+            "secrecy",
+            &format!("token_form={token_form} arguments={in_arguments} environment={in_environment}"),
+        );
+    }
+
+    fn read_token() -> String {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        line.trim_end().to_owned()
+    }
+
+    fn say_hello(&self, stream: &mut TcpStream, token: &str) {
+        let _ = fs::write(self.sandbox.join("token-for-test"), token);
+        let sent = if self.mode == "wrong-token" { Self::WRONG_TOKEN } else { token };
+        Self::send(stream, &self.hello(sent));
+    }
+
+    fn read_line(reader: &mut BufReader<TcpStream>) -> String {
+        let mut line = String::new();
+        let _ = reader.read_line(&mut line);
+        line.trim_end().to_owned()
+    }
+
+    fn after_ready(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+        if self.mode == "wrong-token" {
+            exit(4);
+        }
+        Self::send(stream, &Self::event("starting", None));
+        Self::send(stream, &Self::event("ready", Some(&self.address())));
+        self.record("ready", "");
+        self.watch_stdin();
+        self.follow_mode(stream, reader);
+    }
+
+    fn watch_stdin(&self) {
+        let sandbox = self.sandbox.clone();
+        thread::spawn(move || {
+            let mut rest = String::new();
+            while std::io::stdin().read_line(&mut rest).unwrap_or(0) > 0 {}
+            let _ = fs::write(sandbox.join("stdin-closed"), "");
+        });
+    }
+
+    fn follow_mode(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+        match self.mode.as_str() {
+            "crash" => Self::end_after(Duration::from_millis(300), 3),
+            "finish" => Self::end_after(Duration::from_millis(300), 0),
+            _ => self.serve(stream, reader),
+        }
+    }
+
+    fn end_after(wait: Duration, code: i32) {
+        thread::sleep(wait);
+        exit(code);
+    }
+
+    fn serve(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+        loop {
+            let line = Self::read_line(reader);
+            let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            self.answer(stream, &message);
+        }
+    }
+
+    fn answer(&self, stream: &mut TcpStream, message: &Value) {
+        match message["kind"].as_str() {
+            Some("request") => self.answer_status(stream, message),
+            Some("shutdown") => self.stop(stream),
+            None => exit(0),
+            _ => {}
+        }
+    }
+
+    fn answer_status(&self, stream: &mut TcpStream, message: &Value) {
+        if self.mode == "silent" {
+            return;
+        }
+        let request_id = message["request_id"].as_str().unwrap_or_default();
+        Self::send(stream, &self.status(request_id));
+    }
+
+    fn stop(&self, stream: &mut TcpStream) {
+        Self::send(stream, &Self::event("stopping", None));
+        self.record("stopped", "");
+        exit(0);
+    }
+}
+
+fn main() {
+    TestProduct::from_environment().run();
+}
