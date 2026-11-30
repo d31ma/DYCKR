@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::Path;
 
 pub struct ProgramSearch;
@@ -30,11 +29,11 @@ impl ProgramSearch {
 
     #[cfg(unix)]
     fn executable_file(path: &Path) -> bool {
-        fs::metadata(path).is_ok_and(|metadata| Self::is_executable(&metadata))
+        std::fs::metadata(path).is_ok_and(|metadata| Self::is_executable(&metadata))
     }
 
     #[cfg(unix)]
-    fn is_executable(metadata: &fs::Metadata) -> bool {
+    fn is_executable(metadata: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::PermissionsExt;
         metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     }
