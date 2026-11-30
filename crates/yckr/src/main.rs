@@ -1,22 +1,42 @@
 //! yckr — the Vyckr bootstrap dispatcher.
 //!
-//! `yckr --kw|--k|--b [--<flag>-version <v>] <args…>` resolves a product engine,
-//! downloads and SHA-256-verifies it from its GitHub release (caching it), then
-//! delegates the remaining arguments to it. It owns no product code.
+//! `yckr --kw|--k|--b [--<flag>-version <v>] <args…>` picks a product engine
+//! version (from the flag or the project's yckr.lock), downloads and
+//! SHA-256-verifies it from its GitHub release when it is not cached, then runs it
+//! with the remaining arguments. It owns no product code.
+
+mod engine_checksum;
+mod engine_download;
+mod engine_lock;
+mod engine_name;
+mod engine_start;
+mod engine_version;
+mod launch_arguments;
+mod pin_file;
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
-use sha2::{Digest, Sha256};
-
-const GITHUB: &str = "https://github.com/d31ma";
+use engine_checksum::EngineChecksum;
+use engine_download::EngineDownload;
+use engine_lock::EngineLock;
+use engine_name::EngineName;
+use engine_start::EngineStart;
+use engine_version::EngineVersion;
+use launch_arguments::LaunchArguments;
+use pin_file::PinFile;
 
 struct Product {
     flag: &'static str,
     repo: &'static str,
     engine: &'static str,
+}
+
+struct Choice {
+    version: String,
+    pinned_checksum: Option<String>,
 }
 
 const PRODUCTS: [Product; 3] = [
@@ -43,128 +63,140 @@ fn main() -> ExitCode {
         .iter()
         .find(|p| args.iter().any(|a| a == &format!("--{}", p.flag)))
     else {
-        eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] <args…>");
-        return ExitCode::from(2);
+        return launcher_only(&args);
     };
 
-    let version = match requested_version(&args, product) {
-        Ok(v) => v,
+    let arguments = match LaunchArguments::parse(&args, product.flag) {
+        Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(2);
         }
     };
-    let version = match resolve_version(product, &version) {
-        Ok(v) => v,
+    let choice = match choose_version(product, arguments.version.as_deref()) {
+        Ok(choice) => choice,
+        Err(e) => {
+            eprintln!("yckr: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let pinned = choice.pinned_checksum.as_deref();
+    if let Err(e) = EngineDownload::require_pin_for_other_host(product.flag, product.engine, pinned)
+    {
+        eprintln!("yckr: {e}");
+        return ExitCode::from(2);
+    }
+    let (lock, bin) = match locked_engine(product, &choice) {
+        Ok(found) => found,
         Err(e) => {
             eprintln!("yckr: {e}");
             return ExitCode::from(1);
         }
     };
-    let bin = match engine_binary(product, &version) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("yckr: {e}");
-            return ExitCode::from(1);
-        }
+
+    EngineStart::run(&bin, arguments.rest, &lock)
+}
+
+fn launcher_only(args: &[String]) -> ExitCode {
+    let asks_version = matches!(args, [only] if only == "--version" || only == "-v");
+    if asks_version {
+        println!("yckr {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] <args…>");
+    eprintln!("       yckr --version");
+    ExitCode::from(2)
+}
+
+fn choose_version(product: &Product, from_flag: Option<&str>) -> Result<Choice, String> {
+    if let Some(flagged) = from_flag {
+        return Ok(Choice {
+            version: EngineVersion::normalize(flagged)?,
+            pinned_checksum: None,
+        });
+    }
+    let start = env::current_dir().map_err(|e| format!("cannot read the current folder: {e}"))?;
+    let search = PinFile::search(&start);
+    let Some(path) = search.file else {
+        return Err(missing_version(product, None, &search.looked_in));
     };
-
-    let rest: Vec<String> = args
-        .into_iter()
-        .filter(|a| {
-            a != &format!("--{}", product.flag)
-                && !(a.starts_with(&format!("--{}-version", product.flag))
-                    || a == "--version"
-                    || a == "-v")
-        })
-        .collect();
-
-    match Command::new(&bin).args(rest).status() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
-        Err(error) => {
-            eprintln!("yckr: cannot run {}: {error}", bin.display());
-            ExitCode::from(1)
-        }
-    }
+    let flags: Vec<&str> = PRODUCTS.iter().map(|p| p.flag).collect();
+    let pin = PinFile::read(&path, &flags)?;
+    let Some(version) = pin.version_for(product.flag) else {
+        return Err(missing_version(product, Some(&pin.path), &search.looked_in));
+    };
+    let platform = EngineName::platform(env::consts::OS, env::consts::ARCH);
+    Ok(Choice {
+        version: version.to_owned(),
+        pinned_checksum: pin.checksum_for(product.flag, &platform).map(str::to_owned),
+    })
 }
 
-fn requested_version(args: &[String], product: &Product) -> Result<String, String> {
-    let key = format!("--{}-version", product.flag);
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == &key {
-            return iter
-                .next()
-                .cloned()
-                .ok_or_else(|| format!("{key} needs a value"));
-        }
-    }
-    let env_key = format!("YCKR_{}_VERSION", product.flag.to_uppercase());
-    Ok(env::var(env_key).unwrap_or_else(|_| "latest".into()))
+fn missing_version(product: &Product, pin: Option<&Path>, looked_in: &[PathBuf]) -> String {
+    let folders: Vec<String> = looked_in.iter().map(|f| f.display().to_string()).collect();
+    let found = pin.map_or_else(
+        || {
+            format!(
+                "yckr looked for {} in: {}",
+                PinFile::FILE_NAME,
+                folders.join(", ")
+            )
+        },
+        |path| {
+            format!(
+                "{} has no {} line in [engines]",
+                path.display(),
+                product.flag
+            )
+        },
+    );
+    format!(
+        "no {} engine version for this start. Give one with --{}-version <version>, or pin it in {} ([engines] {} = \"<version>\"). {found}",
+        product.repo,
+        product.flag,
+        PinFile::FILE_NAME,
+        product.flag
+    )
 }
 
-fn resolve_version(product: &Product, requested: &str) -> Result<String, String> {
-    if requested == "latest" {
-        let url = format!("{GITHUB}/{}/releases/latest", product.repo);
-        let response = ureq::get(&url).call().map_err(|e| format!("{url}: {e}"))?;
-        let body = response
-            .into_body()
-            .read_to_string()
-            .map_err(|e| e.to_string())?;
-        let value: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-        value["tag_name"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| format!("{url}: no tag_name"))
-    } else {
-        Ok(requested.to_owned())
+fn locked_engine(product: &Product, choice: &Choice) -> Result<(EngineLock, PathBuf), String> {
+    let dir = cache_dir(product, &choice.version);
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let lock = EngineLock::take(&dir)?;
+    let bin = engine_binary(product, choice, &dir)?;
+    EngineChecksum::verify(&bin)?;
+    if let Some(pinned) = &choice.pinned_checksum {
+        EngineChecksum::verify_pinned(&bin, pinned)?;
     }
+    Ok((lock, bin))
 }
 
-fn engine_binary(product: &Product, version: &str) -> Result<PathBuf, String> {
-    let dir = cache_dir(product, version);
-    let bin = dir.join(product.engine);
-    if bin.is_file() {
+fn engine_binary(product: &Product, choice: &Choice, dir: &Path) -> Result<PathBuf, String> {
+    let cached = EngineName::this_cached(product.engine);
+    let bin = dir.join(&cached);
+    if EngineChecksum::is_recorded(&bin) {
         return Ok(bin);
     }
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let tag = version.trim_start_matches('v');
-    let target = platform_target();
-    let asset = format!("{}-{target}", product.engine);
-    let base = format!("{GITHUB}/{}/releases/download/{tag}", product.repo);
-    let body = download(&format!("{base}/{asset}"))?;
-    let expected = String::from_utf8(download(&format!("{base}/{asset}.sha256"))?)
-        .map_err(|e| e.to_string())?;
-    let expected = expected.trim();
-    let actual = hex(&Sha256::digest(&body));
-    if actual != expected {
-        return Err(format!(
-            "{asset}: SHA-256 mismatch (expected {expected}, got {actual})"
-        ));
-    }
-    fs::write(&bin, &body).map_err(|e| format!("{}: {e}", bin.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
-    }
+    let asset = EngineName::this_asset(product.engine);
+    let download = EngineDownload {
+        repo: product.repo,
+        flag: product.flag,
+        engine: product.engine,
+        version: &choice.version,
+        asset: &asset,
+        pinned_checksum: choice.pinned_checksum.as_deref(),
+    };
+    download.install(&bin, &dir.join(format!(".{cached}.partial")))?;
     Ok(bin)
-}
-
-fn download(url: &str) -> Result<Vec<u8>, String> {
-    let response = ureq::get(url).call().map_err(|e| format!("{url}: {e}"))?;
-    response
-        .into_body()
-        .read_to_vec()
-        .map_err(|e| format!("{url}: {e}"))
 }
 
 fn cache_dir(product: &Product, version: &str) -> PathBuf {
     let root = env::var("YCKR_CACHE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home_cache());
-    root.join(product.flag).join(version)
+    root.join(product.flag)
+        .join(version)
+        .join(EngineName::platform(env::consts::OS, env::consts::ARCH))
 }
 
 fn home_cache() -> PathBuf {
@@ -175,18 +207,4 @@ fn home_cache() -> PathBuf {
         return Path::new(&home).join("Library/Caches/yckr");
     }
     PathBuf::from(".yckr")
-}
-
-fn platform_target() -> String {
-    let os = env::consts::OS;
-    let arch = match env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x86_64",
-        other => other,
-    };
-    format!("{os}-{arch}")
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

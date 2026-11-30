@@ -1,0 +1,12 @@
+{
+  "protocol_version": 1,
+  "kind": "request",
+  "request_id": "req_01",
+  "operation": "page.navigation",
+  "deadline_ms": 5000,
+  "input": {
+    "method": "GET",
+    "accept": "text/html",
+    "fetch_mode": "navigate"
+  }
+}

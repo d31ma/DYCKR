@@ -1,0 +1,36 @@
+{
+  "description": "The host speaks only versions 2 and 3; the engine speaks only 1, refuses, and then exits with code 2.",
+  "messages": [
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          2,
+          3
+        ],
+        "host": {
+          "name": "kwyckr",
+          "version": "0.1.0"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": null,
+        "code": "unsupported_protocol_version",
+        "message": "this engine speaks protocol 1; the host speaks 2, 3",
+        "retryable": false,
+        "details": {
+          "supported_versions": [
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

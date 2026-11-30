@@ -1,0 +1,37 @@
+{
+  "description": "The host says hello; the engine answers ready with its operations and limits.",
+  "messages": [
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "host": {
+          "name": "kwyckr",
+          "version": "0.1.0"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "engine": {
+          "name": "dyckr-engine",
+          "version": "0.1.0-wip.4f8d1f4"
+        },
+        "operations": [
+          "page.navigation"
+        ],
+        "limits": {
+          "max_message_bytes": 1048576,
+          "max_in_flight": 8
+        }
+      }
+    }
+  ]
+}

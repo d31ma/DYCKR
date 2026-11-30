@@ -1,0 +1,8 @@
+{
+  "protocol_version": 2,
+  "kind": "request",
+  "request_id": "",
+  "operation": "Page Navigation",
+  "deadline_ms": 0,
+  "input": "GET /"
+}

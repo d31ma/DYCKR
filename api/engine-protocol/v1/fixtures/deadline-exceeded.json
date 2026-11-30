@@ -1,0 +1,63 @@
+{
+  "description": "The work does not finish within deadline_ms, so the engine stops it.",
+  "messages": [
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "host": {
+          "name": "kwyckr",
+          "version": "0.1.0"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "engine": {
+          "name": "dyckr-engine",
+          "version": "0.1.0-wip.4f8d1f4"
+        },
+        "operations": [
+          "page.navigation"
+        ],
+        "limits": {
+          "max_message_bytes": 1048576,
+          "max_in_flight": 8
+        }
+      }
+    },
+    {
+      "from": "host",
+      "message": {
+        "protocol_version": 1,
+        "kind": "request",
+        "request_id": "req_01",
+        "operation": "page.navigation",
+        "deadline_ms": 50,
+        "input": {
+          "method": "GET",
+          "accept": "text/html",
+          "fetch_mode": "navigate"
+        }
+      }
+    },
+    {
+      "from": "engine",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": "req_01",
+        "code": "deadline_exceeded",
+        "message": "page.navigation did not finish within 50 ms",
+        "retryable": true
+      }
+    }
+  ]
+}

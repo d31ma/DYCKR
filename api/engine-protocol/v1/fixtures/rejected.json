@@ -1,0 +1,47 @@
+{
+  "description": "Single lines an engine MUST answer with the given error code. 'state' says when the line arrives: before_hello (nothing sent yet) or after_ready (the handshake is done).",
+  "lines": [
+    {
+      "state": "after_ready",
+      "line": "this is not json",
+      "code": "malformed_message",
+      "request_id": null,
+      "reason": "the line is not JSON"
+    },
+    {
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"req_01\", \"operation\": \"page.navigation\", \"input\": {}}",
+      "code": "malformed_message",
+      "request_id": "req_01",
+      "reason": "deadline_ms is missing"
+    },
+    {
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"req_01\", \"operation\": \"page.navigation\", \"deadline_ms\": 5000, \"input\": {}, \"extra\": true}",
+      "code": "malformed_message",
+      "request_id": "req_01",
+      "reason": "an unknown field is not allowed"
+    },
+    {
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 2, \"kind\": \"request\", \"request_id\": \"req_01\", \"operation\": \"page.navigation\", \"deadline_ms\": 5000, \"input\": {}}",
+      "code": "protocol_version_mismatch",
+      "request_id": "req_01",
+      "reason": "the agreed version is 1"
+    },
+    {
+      "state": "before_hello",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"req_01\", \"operation\": \"page.navigation\", \"deadline_ms\": 5000, \"input\": {}}",
+      "code": "not_ready",
+      "request_id": "req_01",
+      "reason": "a request came before hello"
+    },
+    {
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"req_01\", \"operation\": \"page.navigation\", \"deadline_ms\": 300001, \"input\": {}}",
+      "code": "malformed_message",
+      "request_id": "req_01",
+      "reason": "deadline_ms is over 300,000"
+    }
+  ]
+}
