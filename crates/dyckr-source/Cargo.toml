@@ -9,10 +9,10 @@ license = "MIT"
 publish = false
 
 [dependencies]
-dyckr = { path = "../dyckr" }
-tachyon-contracts = { path = "../tachyon-contracts" }
-tachyon-diagnostics = { path = "../tachyon-diagnostics" }
-tachyon-duplication = { path = "../tachyon-duplication" }
+dyckr = { path = "../dyckr", version = "=0.0.0-phase4" }
+tachyon-contracts = { path = "../tachyon-contracts", version = "=0.0.0-phase4" }
+tachyon-diagnostics = { path = "../tachyon-diagnostics", version = "=0.0.0-phase4" }
+tachyon-duplication = { path = "../tachyon-duplication", version = "=0.0.0-phase4" }
 brotli = { version = "9.0.0", default-features = false, features = ["std"] }
 cap-fs-ext = "4.0.2"
 cap-std = "4.0.2"

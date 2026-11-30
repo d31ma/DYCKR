@@ -10,8 +10,8 @@ license = "MIT"
 json-preserve-order = ["serde_json/preserve_order"]
 
 [dependencies]
-tachyon-diagnostics = { path = "../tachyon-diagnostics" }
-tachyon-contracts = { path = "../tachyon-contracts" }
+tachyon-diagnostics = { path = "../tachyon-diagnostics", version = "=0.0.0-phase4" }
+tachyon-contracts = { path = "../tachyon-contracts", version = "=0.0.0-phase4" }
 command-group = { version = "5.0.1", features = ["with-tokio"] }
 sha2 = "0.10"
 tempfile = "3"

@@ -149,15 +149,19 @@ class LocalRegistryPublisher:
 
     def check_path_dependencies(self, name: str, text: str, version: str) -> None:
         pinned = f'version = "={version}", registry = "{self.REGISTRY_NAME}"'
-        unpinned = [line for line in text.splitlines() if "path =" in line and pinned not in line]
+        unpinned = [line for line in text.splitlines() if "path =" in line and not self.is_pinned_once(line, pinned)]
         if unpinned:
             self.fail(f"{name}/Cargo.toml has a path dependency this script cannot rewrite: {unpinned[0].strip()}")
+
+    @staticmethod
+    def is_pinned_once(line: str, pinned: str) -> bool:
+        return pinned in line and line.count("version =") == 1
 
     def rewritten_manifest(self, text: str, version: str) -> str:
         with_version = re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', text, count=1)
         with_publish = re.sub(r"(?m)^publish = false$", f'publish = ["{self.REGISTRY_NAME}"]', with_version)
         return re.sub(
-            r'\{ path = "\.\./([a-z0-9-]+)"',
+            r'\{ path = "\.\./([a-z0-9-]+)"(?:, version = "[^"]*")?',
             lambda match: f'{{ path = "../{match.group(1)}", version = "={version}", registry = "{self.REGISTRY_NAME}"',
             with_publish,
         )
