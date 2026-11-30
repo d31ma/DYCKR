@@ -1,0 +1,11 @@
+{
+  "protocol_version": 1,
+  "kind": "hello",
+  "supported_versions": [],
+  "product": {
+    "name": "tachyon",
+    "version": ""
+  },
+  "pid": 0,
+  "token": "short"
+}

@@ -1,0 +1,58 @@
+{
+  "description": "The launcher asks the product to stop within 10 s and then closes its standard input. The product reports 'stopping' and exits with code 0.",
+  "messages": [
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "product": {
+          "name": "kyckr",
+          "version": "26.48.1",
+          "commit": "def5678"
+        },
+        "pid": 48213,
+        "token": "fixture_token_not_a_secret_0000000000000000"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "launcher": {
+          "name": "yckr",
+          "version": "26.48.1"
+        }
+      }
+    },
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "event",
+        "state": "ready",
+        "address": "127.0.0.1:53110"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "shutdown",
+        "grace_ms": 10000
+      }
+    },
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "event",
+        "state": "stopping"
+      }
+    }
+  ]
+}

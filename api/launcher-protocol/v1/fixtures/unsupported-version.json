@@ -1,0 +1,39 @@
+{
+  "description": "The product speaks only versions 2 and 3; the launcher speaks only 1, refuses, and closes the connection.",
+  "messages": [
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          2,
+          3
+        ],
+        "product": {
+          "name": "kyckr",
+          "version": "26.48.1",
+          "commit": "def5678"
+        },
+        "pid": 48213,
+        "token": "fixture_token_not_a_secret_0000000000000000"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": null,
+        "code": "unsupported_protocol_version",
+        "message": "this launcher speaks protocol 1; the product speaks 2, 3",
+        "retryable": false,
+        "details": {
+          "supported_versions": [
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

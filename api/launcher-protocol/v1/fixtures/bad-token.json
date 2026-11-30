@@ -1,0 +1,33 @@
+{
+  "description": "A connection whose hello has the wrong token gets bad_token, and the launcher closes that connection. The launcher keeps waiting for the right product until the start limit.",
+  "messages": [
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "product": {
+          "name": "kyckr",
+          "version": "26.48.1",
+          "commit": "def5678"
+        },
+        "pid": 48213,
+        "token": "fixture_token_that_is_wrong_000000000000000"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "error",
+        "request_id": null,
+        "code": "bad_token",
+        "message": "the control token does not match",
+        "retryable": false
+      }
+    }
+  ]
+}

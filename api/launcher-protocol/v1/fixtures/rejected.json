@@ -1,0 +1,61 @@
+{
+  "description": "Single lines the receiver MUST answer with the given error code. 'receiver' says who reads the line. 'state' says when it arrives: before_hello (the launcher has not read a valid hello yet) or after_ready (the handshake is done).",
+  "lines": [
+    {
+      "receiver": "product",
+      "state": "after_ready",
+      "line": "this is not json",
+      "code": "malformed_message",
+      "request_id": null,
+      "reason": "the line is not JSON"
+    },
+    {
+      "receiver": "product",
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"status_0002\", \"operation\": \"status\", \"input\": {}}",
+      "code": "malformed_message",
+      "request_id": "status_0002",
+      "reason": "deadline_ms is missing"
+    },
+    {
+      "receiver": "product",
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"status_0002\", \"operation\": \"status\", \"deadline_ms\": 2000, \"input\": {}, \"extra\": true}",
+      "code": "malformed_message",
+      "request_id": "status_0002",
+      "reason": "an unknown field is not allowed"
+    },
+    {
+      "receiver": "product",
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 2, \"kind\": \"request\", \"request_id\": \"status_0002\", \"operation\": \"status\", \"deadline_ms\": 2000, \"input\": {}}",
+      "code": "protocol_version_mismatch",
+      "request_id": "status_0002",
+      "reason": "the agreed version is 1"
+    },
+    {
+      "receiver": "product",
+      "state": "after_ready",
+      "line": "{\"protocol_version\": 1, \"kind\": \"request\", \"request_id\": \"status_0002\", \"operation\": \"status\", \"deadline_ms\": 60001, \"input\": {}}",
+      "code": "malformed_message",
+      "request_id": "status_0002",
+      "reason": "deadline_ms is over 60,000"
+    },
+    {
+      "receiver": "launcher",
+      "state": "before_hello",
+      "line": "{\"protocol_version\": 1, \"kind\": \"event\", \"state\": \"ready\", \"address\": \"127.0.0.1:53110\"}",
+      "code": "not_ready",
+      "request_id": null,
+      "reason": "the first line is not hello"
+    },
+    {
+      "receiver": "launcher",
+      "state": "before_hello",
+      "line": "{\"protocol_version\": 1, \"kind\": \"hello\", \"supported_versions\": [1], \"product\": {\"name\": \"kyckr\", \"version\": \"26.48.1\", \"commit\": \"def5678\"}, \"pid\": 48213, \"token\": \"short\"}",
+      "code": "bad_token",
+      "request_id": null,
+      "reason": "the token does not have the token form"
+    }
+  ]
+}

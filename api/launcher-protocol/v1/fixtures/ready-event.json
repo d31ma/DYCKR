@@ -1,0 +1,50 @@
+{
+  "description": "The backend reports its state changes without being asked. The 'ready' event carries the address; in the combined form the launcher starts the frontend only after it.",
+  "messages": [
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "product": {
+          "name": "kyckr",
+          "version": "26.48.1",
+          "commit": "def5678"
+        },
+        "pid": 48213,
+        "token": "fixture_token_not_a_secret_0000000000000000"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "launcher": {
+          "name": "yckr",
+          "version": "26.48.1"
+        }
+      }
+    },
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "event",
+        "state": "starting"
+      }
+    },
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "event",
+        "state": "ready",
+        "address": "127.0.0.1:53110"
+      }
+    }
+  ]
+}

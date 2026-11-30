@@ -1,0 +1,62 @@
+{
+  "description": "After the handshake, the launcher asks for status with a 2 s deadline; the product answers with its state.",
+  "messages": [
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "hello",
+        "supported_versions": [
+          1
+        ],
+        "product": {
+          "name": "kwyckr",
+          "version": "26.48.1",
+          "commit": "def5678"
+        },
+        "pid": 48250,
+        "token": "fixture_token_not_a_secret_0000000000000000"
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "ready",
+        "launcher": {
+          "name": "yckr",
+          "version": "26.48.1"
+        }
+      }
+    },
+    {
+      "from": "launcher",
+      "message": {
+        "protocol_version": 1,
+        "kind": "request",
+        "request_id": "status_0001",
+        "operation": "status",
+        "deadline_ms": 2000,
+        "input": {}
+      }
+    },
+    {
+      "from": "product",
+      "message": {
+        "protocol_version": 1,
+        "kind": "response",
+        "request_id": "status_0001",
+        "output": {
+          "product": "kwyckr",
+          "version": "26.48.1",
+          "state": "serving",
+          "since_ms": 15000,
+          "address": "http://localhost:3000",
+          "linked": true,
+          "peer_version": "26.48.1",
+          "peer_address": "127.0.0.1:53110"
+        }
+      }
+    }
+  ]
+}
