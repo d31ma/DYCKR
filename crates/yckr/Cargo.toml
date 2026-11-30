@@ -7,9 +7,24 @@ rust-version = "1.97.1"
 authors = ["Tachyon Contributors"]
 license = "MIT"
 
-[dependencies]
-sha2 = "0.10"
-ureq = "3"
+[[bin]]
+name = "yckr"
+path = "src/main.rs"
 
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", default-features = false, features = ["std"] }
+[[bin]]
+name = "yckr-test-product"
+path = "tests/support/test_product.rs"
+required-features = ["test-product"]
+test = false
+
+[features]
+test-product = []
+
+[dependencies]
+base64 = "0.22.1"
+getrandom = "0.4.2"
+serde_json = "1.0.151"
+sha2 = "0.10"
+tachyon-contracts = { path = "../tachyon-contracts", version = "=0.0.0-phase4" }
+tokio = { version = "1.53.1", features = ["io-util", "macros", "net", "process", "rt", "signal", "time"] }
+ureq = "3"
