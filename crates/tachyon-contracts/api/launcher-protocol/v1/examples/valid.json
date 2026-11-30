@@ -1,0 +1,15 @@
+{
+  "protocol_version": 1,
+  "kind": "response",
+  "request_id": "status_0001",
+  "output": {
+    "product": "kwyckr",
+    "version": "26.48.1",
+    "state": "serving",
+    "since_ms": 15000,
+    "address": "http://localhost:3000",
+    "linked": true,
+    "peer_version": "26.48.1",
+    "peer_address": "127.0.0.1:53110"
+  }
+}

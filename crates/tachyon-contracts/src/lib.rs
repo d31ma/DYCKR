@@ -6,6 +6,7 @@ mod artifact_toolchain;
 mod capability_grant;
 mod capability_manifest;
 mod collision_policy;
+mod control_token_form;
 mod counted_comparison;
 mod handler_body;
 mod handler_body_encoding;
@@ -22,15 +23,37 @@ mod handler_violation;
 mod hot_update;
 mod hot_update_kind;
 mod http_method;
+mod launcher_commands;
+mod launcher_error;
+mod launcher_error_code;
+mod launcher_flags;
+mod launcher_identity;
+mod launcher_line;
+mod launcher_line_failure;
+mod launcher_message;
+mod launcher_message_limits;
+mod launcher_name;
+mod launcher_ready;
+mod launcher_refusals;
+mod launcher_request;
+mod launcher_response;
+mod launcher_shutdown;
 mod native_accessibility;
 mod native_node;
 mod native_target;
 mod native_ui;
+mod product_event;
+mod product_hello;
+mod product_identity;
+mod product_name;
+mod product_state;
+mod product_status;
 mod route_context;
 mod route_entry;
 mod route_handler;
 mod route_kind;
 mod route_manifest;
+mod runtime_environment_names;
 mod view_ir;
 mod view_node;
 mod view_source_map;
@@ -46,6 +69,7 @@ pub use artifact_toolchain::ArtifactToolchain;
 pub use capability_grant::CapabilityGrant;
 pub use capability_manifest::CapabilityManifest;
 pub use collision_policy::CollisionPolicy;
+pub use control_token_form::ControlTokenForm;
 pub use counted_comparison::CountedComparison;
 pub use handler_body::HandlerBody;
 pub use handler_body_encoding::HandlerBodyEncoding;
@@ -62,15 +86,37 @@ pub use handler_violation::HandlerViolation;
 pub use hot_update::HotUpdate;
 pub use hot_update_kind::HotUpdateKind;
 pub use http_method::HttpMethod;
+pub use launcher_commands::LauncherCommands;
+pub use launcher_error::LauncherError;
+pub use launcher_error_code::LauncherErrorCode;
+pub use launcher_flags::LauncherFlags;
+pub use launcher_identity::LauncherIdentity;
+pub use launcher_line::LauncherLine;
+pub use launcher_line_failure::LauncherLineFailure;
+pub use launcher_message::LauncherMessage;
+pub use launcher_message_limits::LauncherMessageLimits;
+pub use launcher_name::LauncherName;
+pub use launcher_ready::LauncherReady;
+pub use launcher_refusals::LauncherRefusals;
+pub use launcher_request::LauncherRequest;
+pub use launcher_response::LauncherResponse;
+pub use launcher_shutdown::LauncherShutdown;
 pub use native_accessibility::NativeAccessibility;
 pub use native_node::NativeNode;
 pub use native_target::NativeTarget;
 pub use native_ui::NativeUi;
+pub use product_event::ProductEvent;
+pub use product_hello::ProductHello;
+pub use product_identity::ProductIdentity;
+pub use product_name::ProductName;
+pub use product_state::ProductState;
+pub use product_status::ProductStatus;
 pub use route_context::RouteContext;
 pub use route_entry::RouteEntry;
 pub use route_handler::RouteHandler;
 pub use route_kind::RouteKind;
 pub use route_manifest::RouteManifest;
+pub use runtime_environment_names::RuntimeEnvironmentNames;
 pub use view_ir::ViewIr;
 pub use view_node::ViewNode;
 pub use view_source_map::ViewSourceMap;
@@ -123,7 +169,7 @@ macro_rules! contract {
     };
 }
 
-pub const CONTRACTS: [Contract; 12] = [
+pub const CONTRACTS: [Contract; 13] = [
     contract!("annotation-modules", 1),
     contract!("application-config", 3),
     contract!("artifact-manifest", 1),
@@ -131,6 +177,7 @@ pub const CONTRACTS: [Contract; 12] = [
     contract!("diagnostics", 1),
     contract!("handler-protocol", 1),
     contract!("hot-update", 1),
+    contract!("launcher-protocol", 1),
     contract!("native-host", 3),
     contract!("native-ui", 1),
     contract!("route-manifest", 1),
