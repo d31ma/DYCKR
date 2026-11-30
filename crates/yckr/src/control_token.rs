@@ -32,7 +32,9 @@ impl ControlToken {
         let difference = supplied
             .iter()
             .zip(expected)
-            .fold(0_u8, |difference, (left, right)| difference | (left ^ right));
+            .fold(0_u8, |difference, (left, right)| {
+                difference | (left ^ right)
+            });
         [supplied.len() == expected.len(), difference == 0] == [true, true]
     }
 }

@@ -38,7 +38,10 @@ impl TestProduct {
     }
 
     fn value_after(&self, flag: &str) -> Option<String> {
-        let index = self.arguments.iter().position(|argument| argument == flag)?;
+        let index = self
+            .arguments
+            .iter()
+            .position(|argument| argument == flag)?;
         self.arguments.get(index + 1).cloned()
     }
 
@@ -97,12 +100,17 @@ impl TestProduct {
     }
 
     fn check_secrecy_rules(&self, token: &str) {
-        let in_arguments = self.arguments.iter().any(|argument| argument.contains(token));
+        let in_arguments = self
+            .arguments
+            .iter()
+            .any(|argument| argument.contains(token));
         let in_environment = env::vars().any(|(_, value)| value.contains(token));
         let token_form = token.len() == 43;
         self.record(
             "secrecy",
-            &format!("token_form={token_form} arguments={in_arguments} environment={in_environment}"),
+            &format!(
+                "token_form={token_form} arguments={in_arguments} environment={in_environment}"
+            ),
         );
     }
 
@@ -114,7 +122,11 @@ impl TestProduct {
 
     fn say_hello(&self, stream: &mut TcpStream, token: &str) {
         let _ = fs::write(self.sandbox.join("token-for-test"), token);
-        let sent = if self.mode == "wrong-token" { Self::WRONG_TOKEN } else { token };
+        let sent = if self.mode == "wrong-token" {
+            Self::WRONG_TOKEN
+        } else {
+            token
+        };
         Self::send(stream, &self.hello(sent));
     }
 

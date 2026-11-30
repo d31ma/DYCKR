@@ -12,8 +12,12 @@ impl Supervision {
 
     fn long_running(flag: &str, command: &str) -> bool {
         match flag {
-            Self::FRONTEND_FLAG => LauncherCommands::FRONTEND_LONG_RUNNING_COMMANDS.contains(&command),
-            Self::BACKEND_FLAG => LauncherCommands::BACKEND_LONG_RUNNING_COMMANDS.contains(&command),
+            Self::FRONTEND_FLAG => {
+                LauncherCommands::FRONTEND_LONG_RUNNING_COMMANDS.contains(&command)
+            }
+            Self::BACKEND_FLAG => {
+                LauncherCommands::BACKEND_LONG_RUNNING_COMMANDS.contains(&command)
+            }
             _ => false,
         }
     }

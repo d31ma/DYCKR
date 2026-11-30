@@ -132,7 +132,10 @@ impl ControlConnection {
     }
 
     fn check_version(hello: ProductHello) -> HelloCheck {
-        if hello.supported_versions.contains(&LauncherLine::PROTOCOL_VERSION) {
+        if hello
+            .supported_versions
+            .contains(&LauncherLine::PROTOCOL_VERSION)
+        {
             return HelloCheck::Accepted(hello);
         }
         HelloCheck::Failed(Self::unsupported(&hello))
@@ -143,7 +146,11 @@ impl ControlConnection {
     }
 
     fn unsupported(hello: &ProductHello) -> LauncherError {
-        let versions: Vec<String> = hello.supported_versions.iter().map(u16::to_string).collect();
+        let versions: Vec<String> = hello
+            .supported_versions
+            .iter()
+            .map(u16::to_string)
+            .collect();
         let mut error = Self::error(
             LauncherErrorCode::UnsupportedProtocolVersion,
             &format!(
@@ -152,9 +159,10 @@ impl ControlConnection {
                 versions.join(", ")
             ),
         );
-        error.details = serde_json::json!({ "supported_versions": LauncherLine::SUPPORTED_VERSIONS })
-            .as_object()
-            .cloned();
+        error.details =
+            serde_json::json!({ "supported_versions": LauncherLine::SUPPORTED_VERSIONS })
+                .as_object()
+                .cloned();
         error
     }
 
@@ -172,7 +180,11 @@ impl ControlConnection {
     async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<String> {
         let mut bytes = Vec::new();
         let limit = u64::try_from(LauncherLine::MAX_LINE_BYTES + 1).unwrap_or(u64::MAX);
-        let read = reader.take(limit).read_until(b'\n', &mut bytes).await.ok()?;
+        let read = reader
+            .take(limit)
+            .read_until(b'\n', &mut bytes)
+            .await
+            .ok()?;
         Self::line_text(read, bytes)
     }
 

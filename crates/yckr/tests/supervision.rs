@@ -33,20 +33,33 @@ impl Sandbox {
     }
 
     fn install(&self, flag: &str, name: &str) {
-        let folder = self.root.join("cache").join(flag).join(Self::VERSION).join(platform());
+        let folder = self
+            .root
+            .join("cache")
+            .join(flag)
+            .join(Self::VERSION)
+            .join(platform());
         fs::create_dir_all(&folder).expect("engine folder");
         let bytes = fs::read(env!("CARGO_BIN_EXE_yckr-test-product")).expect("test product");
         let engine = folder.join(name);
         fs::write(&engine, &bytes).expect("engine");
         fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("engine mode");
-        fs::write(folder.join(format!("{name}.sha256")), format!("{}\n", sha256(&bytes)))
-            .expect("engine record");
+        fs::write(
+            folder.join(format!("{name}.sha256")),
+            format!("{}\n", sha256(&bytes)),
+        )
+        .expect("engine record");
     }
 
     fn command(&self, flag: &str, name: &str, mode: &str, extra: &[&str]) -> Command {
         let version_flag = format!("--{flag}-version");
         let product_flag = format!("--{flag}");
-        let mut arguments = vec![product_flag.as_str(), version_flag.as_str(), Self::VERSION, "serve"];
+        let mut arguments = vec![
+            product_flag.as_str(),
+            version_flag.as_str(),
+            Self::VERSION,
+            "serve",
+        ];
         arguments.extend_from_slice(extra);
         let mut command = Command::new(env!("CARGO_BIN_EXE_yckr"));
         command
@@ -64,11 +77,15 @@ impl Sandbox {
     }
 
     fn start(&self, flag: &str, name: &str, mode: &str, extra: &[&str]) -> Child {
-        self.command(flag, name, mode, extra).spawn().expect("start yckr")
+        self.command(flag, name, mode, extra)
+            .spawn()
+            .expect("start yckr")
     }
 
     fn run(&self, flag: &str, name: &str, mode: &str) -> Output {
-        self.command(flag, name, mode, &[]).output().expect("run yckr")
+        self.command(flag, name, mode, &[])
+            .output()
+            .expect("run yckr")
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -107,7 +124,10 @@ impl Drop for Sandbox {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn platform() -> String {
@@ -132,7 +152,10 @@ fn a_supervised_product_prints_its_link_line_and_stops_within_one_grace() {
     let output = Sandbox::stop(child);
     let message = text(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{message}");
-    assert!(message.contains("yckr: running kwyckr 0.0.0-test (sha256 "), "{message}");
+    assert!(
+        message.contains("yckr: running kwyckr 0.0.0-test (sha256 "),
+        "{message}"
+    );
     assert!(
         message.contains("yckr: kwyckr 0.0.0-test (abc1234) ready at 127.0.0.1:41234"),
         "{message}"
@@ -146,7 +169,11 @@ fn the_launcher_welcomes_a_product_with_the_right_token() {
     let child = sandbox.start("kw", "kwyckr", "serve", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
     let _ = Sandbox::stop(child);
-    assert!(sandbox.text("answer").contains("\"kind\":\"ready\""), "{}", sandbox.text("answer"));
+    assert!(
+        sandbox.text("answer").contains("\"kind\":\"ready\""),
+        "{}",
+        sandbox.text("answer")
+    );
 }
 
 #[test]
@@ -170,7 +197,13 @@ fn a_silent_product_is_reported_once() {
     std::thread::sleep(Duration::from_millis(7_500));
     let output = Sandbox::stop(child);
     let message = text(&output.stderr);
-    assert_eq!(message.matches("yckr: kwyckr is not answering status").count(), 1, "{message}");
+    assert_eq!(
+        message
+            .matches("yckr: kwyckr is not answering status")
+            .count(),
+        1,
+        "{message}"
+    );
 }
 
 #[test]
@@ -182,7 +215,10 @@ fn a_crashed_backend_restarts_on_the_same_port_after_the_printed_wait() {
     let message = text(&output.stderr);
     let runs = sandbox.text("runs");
     let second = runs.lines().nth(1).unwrap_or_default();
-    assert!(message.contains("yckr: kyckr exited (exit 3), retry in 0.5 s"), "{message}");
+    assert!(
+        message.contains("yckr: kyckr exited (exit 3), retry in 0.5 s"),
+        "{message}"
+    );
     assert!(second.contains("--port 41234"), "{runs}");
 }
 
@@ -219,7 +255,10 @@ fn the_token_is_never_on_the_command_line_in_the_environment_or_in_the_output() 
     let output = Sandbox::stop(child);
     let token = sandbox.text("token-for-test");
     let secrecy = sandbox.text("secrecy");
-    assert_eq!(secrecy.trim(), "token_form=true arguments=false environment=false");
+    assert_eq!(
+        secrecy.trim(),
+        "token_form=true arguments=false environment=false"
+    );
     assert!(!text(&output.stderr).contains(token.trim()));
     assert!(!text(&output.stdout).contains(token.trim()));
 }
@@ -249,7 +288,10 @@ fn a_short_command_still_replaces_the_launcher_after_the_version_line() {
         .expect("run yckr");
     let message = text(&output.stderr);
     assert_eq!(output.status.code(), Some(5));
-    assert!(message.contains("yckr: running kwyckr 0.0.0-test (sha256 "), "{message}");
+    assert!(
+        message.contains("yckr: running kwyckr 0.0.0-test (sha256 "),
+        "{message}"
+    );
     assert!(!sandbox.text("runs").contains("--control"));
 }
 
@@ -265,4 +307,3 @@ fn the_engine_lock_does_not_stop_a_second_launcher_of_the_same_version() {
     assert_eq!(first_output.status.code(), Some(0));
     assert_eq!(second_output.status.code(), Some(0));
 }
-

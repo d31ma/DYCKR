@@ -58,8 +58,11 @@ impl Supervisor {
             Ok(setup) => setup,
             Err(message) => return Self::fail(&message),
         };
-        self.lines
-            .running(&self.product.version, &self.product.checksum, &self.product.binary);
+        self.lines.running(
+            &self.product.version,
+            &self.product.checksum,
+            &self.product.binary,
+        );
         loop {
             let end = self.one_run(&listener, &mut stop).await;
             if let Some(code) = self.after(end, &mut stop).await {
@@ -98,7 +101,9 @@ impl Supervisor {
         if Self::ends_launcher(exit, was_ready) {
             return Some(exit.exit_code());
         }
-        let delay = self.restarts.after_crash(std::time::Instant::now(), ran_for);
+        let delay = self
+            .restarts
+            .after_crash(std::time::Instant::now(), ran_for);
         self.wait_or_stop(exit, delay, stop).await
     }
 
@@ -130,8 +135,7 @@ impl Supervisor {
             Err(message) => return RunEnd::FailedStart(message),
         };
         let arguments = self.arguments(listener);
-        let started_process =
-            ProductProcess::start(&self.product.binary, &arguments, &token).await;
+        let started_process = ProductProcess::start(&self.product.binary, &arguments, &token).await;
         let mut process = match started_process {
             Ok(process) => process,
             Err(message) => return RunEnd::FailedStart(message),
@@ -286,7 +290,9 @@ impl Supervisor {
         error: &tachyon_contracts::LauncherError,
     ) {
         if let Some(connection) = connection {
-            let _ = connection.send(&LauncherMessage::Error(error.clone())).await;
+            let _ = connection
+                .send(&LauncherMessage::Error(error.clone()))
+                .await;
         }
     }
 

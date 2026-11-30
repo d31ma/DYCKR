@@ -125,6 +125,25 @@ impl Sandbox {
         false
     }
 
+    fn wait_for_count(&self, prefix: &str, count: usize) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Self::WAIT {
+            let found = fs::read_dir(&self.root)
+                .map(|entries| {
+                    entries
+                        .filter_map(Result::ok)
+                        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+                        .count()
+                })
+                .unwrap_or(0);
+            if found >= count {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
     fn ran(&self) -> String {
         fs::read_to_string(self.file("ran"))
             .unwrap_or_default()
@@ -277,24 +296,43 @@ fn a_changed_engine_file_is_refused_at_start() {
 }
 
 #[test]
-fn a_second_launcher_of_the_same_version_is_refused_while_the_first_runs() {
+fn two_launchers_of_the_same_version_run_at_the_same_time() {
     let sandbox = Sandbox::new(
-        "lock",
-        "touch \"$SANDBOX/started\"\nwhile [ ! -f \"$SANDBOX/release\" ]; do :; done",
+        "two",
+        "touch \"$SANDBOX/started-$$\"\nwhile [ ! -f \"$SANDBOX/release\" ]; do :; done",
     );
     let mut first = sandbox.start();
-    let started = sandbox.wait_for(&sandbox.file("started"));
-    let second = sandbox.run();
-    fs::write(sandbox.file("release"), "").expect("release the first engine");
-    let first_status = first.wait().expect("wait for the first yckr");
-    let message = text(&second.stderr);
-    assert!(started);
-    assert_eq!(second.status.code(), Some(1));
+    let mut second = sandbox.start();
+    let both = sandbox.wait_for_count("started-", 2);
+    fs::write(sandbox.file("release"), "").expect("release both engines");
+    assert!(both);
+    assert!(first.wait().expect("first").success());
+    assert!(second.wait().expect("second").success());
+}
+
+#[test]
+fn quiet_hides_the_version_line_and_does_not_reach_the_engine() {
+    let sandbox = Sandbox::new("quiet", "echo \"$*\" > \"$SANDBOX/ran\"");
+    let root = sandbox.root.clone();
+    let output = sandbox.run_in(
+        &root,
+        &["--kw", "--kw-version", Sandbox::VERSION, "--quiet", "build"],
+    );
+    assert!(output.status.success());
+    assert!(!text(&output.stderr).contains("yckr: running"));
+    assert_eq!(sandbox.ran(), "build");
+}
+
+#[test]
+fn a_short_command_prints_the_version_line_first() {
+    let sandbox = Sandbox::new("version-line", "exit 0");
+    let output = sandbox.run();
+    let message = text(&output.stderr);
+    assert!(output.status.success());
     assert!(
-        message.contains("another yckr is already running this engine version"),
+        message.starts_with("yckr: running kwyckr 0.0.0-test (sha256 "),
         "{message}"
     );
-    assert!(first_status.success());
 }
 
 #[test]

@@ -42,7 +42,9 @@ impl StatusPoll {
     }
 
     fn pending_id(&self) -> Option<&str> {
-        self.pending.as_ref().map(|(request_id, _)| request_id.as_str())
+        self.pending
+            .as_ref()
+            .map(|(request_id, _)| request_id.as_str())
     }
 
     fn clear_if(&mut self, matches: bool) {

@@ -109,7 +109,11 @@ impl StatusLines {
                 self.routine(format!("yckr: {} ready at {address}", self.label));
             }
             (ProductState::Failed, _) => self.failure(format!("yckr: {} failed", self.product)),
-            _ => self.routine(format!("yckr: {} {}", self.product, Self::state_word(state))),
+            _ => self.routine(format!(
+                "yckr: {} {}",
+                self.product,
+                Self::state_word(state)
+            )),
         }
     }
 
