@@ -477,4 +477,13 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(!error.to_string().contains(secret.text()), "{error}");
     }
+
+    #[test]
+    fn a_present_folder_without_a_record_reads_as_none() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        folder.create().expect("folder");
+        assert!(BackendRecord::read(&folder).expect("read").is_none());
+    }
 }

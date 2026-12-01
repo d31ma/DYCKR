@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -35,9 +36,23 @@ impl WindowsAccountId {
 
     fn ask() -> io::Result<String> {
         let program = WindowsSystemProgram::path(Self::PROGRAM)?;
-        let output = Command::new(&program).args(Self::ARGUMENTS).output()?;
+        Self::ask_program(&program)
+    }
+
+    fn ask_program(program: &Path) -> io::Result<String> {
+        let output = Command::new(program)
+            .args(Self::ARGUMENTS)
+            .output()
+            .map_err(|error| Self::not_started(program, &error))?;
         WindowsSystemProgram::require_success(Self::PROGRAM, &output)?;
         Self::account_id_from(&String::from_utf8_lossy(&output.stdout))
+    }
+
+    fn not_started(program: &Path, error: &io::Error) -> io::Error {
+        WindowsSystemProgram::failure(&format!(
+            "{} could not be started: {error}",
+            program.display()
+        ))
     }
 
     fn account_id_from(text: &str) -> io::Result<String> {
@@ -109,6 +124,17 @@ mod tests {
     #[test]
     fn empty_output_is_refused() {
         assert!(WindowsAccountId::account_id_from("").is_err());
+    }
+
+    #[test]
+    fn a_program_that_cannot_start_is_refused_not_missing() {
+        let program = std::path::Path::new(r"C:\no\such\folder\whoami.exe");
+        let error = WindowsAccountId::ask_program(program).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(
+            error.to_string().contains("could not be started"),
+            "{error}"
+        );
     }
 
     #[test]
