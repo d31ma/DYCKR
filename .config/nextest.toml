@@ -1,0 +1,20 @@
+# nextest settings for DYCKR. There are no retries: a test that fails once fails the run.
+
+[test-groups]
+dotnet = { max-threads = 1 }
+
+# These five tests start dotnet. In a fresh home, dotnet's first use runs a one-time setup
+# (the NuGet migrations, guarded by a named mutex under the temporary folder). Two first uses
+# at the same moment can collide (EEXIST in PLAT-1's Linux run on 0c21ea9), so these tests run
+# one at a time. The browser HTTP test is #[ignore]; it is listed for runs with --run-ignored.
+[[profile.default.overrides]]
+filter = '''
+package(dyckr-source) & (
+    test(=behavior::polyglot::csharp::tests::csharp_json_serializes_without_reflection)
+  | test(=behavior::polyglot::csharp::tests::a_tac_service_without_adapters_uses_the_page_storage_host)
+  | test(=behavior::polyglot::csharp::tests::csharp_all_annotations_compile_and_execute)
+  | test(=behavior::polyglot::csharp_browser_http_tests::csharp_browser_http_contexts_preserve_setup_cache_and_captured_disposal)
+  | test(=behavior::polyglot::csharp_test_construction_tests::csharp_test_http_client_fakes_compile_and_execute_per_construction)
+)
+'''
+test-group = 'dotnet'
