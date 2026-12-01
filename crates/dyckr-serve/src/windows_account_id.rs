@@ -109,6 +109,23 @@ mod tests {
     }
 
     #[test]
+    fn an_entra_id_account_line_gives_its_id() {
+        let text = "\"azuread\\ayo\",\"S-1-12-1-1234567890-1234567890-1234567890-1234567890\"\r\n";
+        let account = WindowsAccountId::account_id_from(text).expect("account id");
+        assert_eq!(
+            account,
+            "S-1-12-1-1234567890-1234567890-1234567890-1234567890"
+        );
+    }
+
+    #[test]
+    fn a_comma_in_the_account_name_does_not_matter() {
+        let text = "\"azuread\\last, first\",\"S-1-12-1-4294967295-1-2-3\"\r\n";
+        let account = WindowsAccountId::account_id_from(text).expect("account id");
+        assert_eq!(account, "S-1-12-1-4294967295-1-2-3");
+    }
+
+    #[test]
     fn a_line_without_an_account_id_is_refused() {
         assert!(WindowsAccountId::account_id_from("\"win11-vm\\iyor\",\"iyor\"\r\n").is_err());
     }
@@ -140,6 +157,6 @@ mod tests {
     #[test]
     fn whoami_reports_an_account_id_for_this_process() {
         let account = WindowsAccountId::current().expect("account id");
-        assert!(account.starts_with("S-1-5-"), "{account}");
+        assert!(WindowsAccountId::is_account_id(&account), "{account}");
     }
 }
