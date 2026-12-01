@@ -149,13 +149,17 @@ struct ReleaseServer {
 
 impl ReleaseServer {
     fn start(engine: Vec<u8>, sidecar: String) -> Self {
+        Self::start_with_status(engine, sidecar, "200 OK")
+    }
+
+    fn start_with_status(engine: Vec<u8>, sidecar: String, status: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind a local port");
         let base = format!("http://{}", listener.local_addr().expect("local address"));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&requests);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                Self::answer(stream, &engine, sidecar.as_bytes(), &seen);
+                Self::answer(stream, status, &engine, sidecar.as_bytes(), &seen);
             }
         });
         Self { base, requests }
@@ -163,6 +167,7 @@ impl ReleaseServer {
 
     fn answer(
         mut stream: std::net::TcpStream,
+        status: &str,
         engine: &[u8],
         sidecar: &[u8],
         seen: &Mutex<Vec<String>>,
@@ -189,7 +194,7 @@ impl ReleaseServer {
         };
         let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(body);
@@ -596,7 +601,7 @@ fn a_pinned_version_that_is_not_cached_is_downloaded_and_checked() {
     );
     assert_eq!(sandbox.ran(), "downloaded build");
     assert!(
-        requested[0].starts_with("/KWYCKR/releases/download/0.0.0-download/kwyckr-"),
+        requested[0].starts_with("/KWYCKR/releases/download/v0.0.0-download/kwyckr-"),
         "{requested:?}"
     );
     assert_eq!(requested.len(), 2, "{requested:?}");
@@ -637,6 +642,42 @@ fn a_download_that_differs_from_the_pinned_checksum_is_not_cached() {
 }
 
 #[test]
+fn a_release_without_the_engine_file_says_so_and_caches_nothing() {
+    let sandbox = pin_sandbox("missing-asset");
+    let server = ReleaseServer::start_with_status(Vec::new(), String::new(), "404 Not Found");
+    let pin = format!(
+        "format = \"1\"\n[engines]\nkw = \"0.0.0-missing\"\n[sha256.kw]\n{} = \"{}\"\n",
+        EngineCache::platform(),
+        "b".repeat(64)
+    );
+    sandbox.write_pin(&sandbox.root, &pin);
+    let output = sandbox.run_with_host(&sandbox.root, &["--kw", "build"], &server.base);
+    let message = text(&output.stderr);
+    let asset = format!(
+        "kwyckr-{}{}",
+        EngineCache::platform(),
+        std::env::consts::EXE_SUFFIX
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        message.contains(&format!(
+            "the release {}/KWYCKR/releases/download/v0.0.0-missing has no {asset}, so kwyckr 0.0.0-missing cannot be downloaded for {}",
+            server.base,
+            EngineCache::platform()
+        )),
+        "{message}"
+    );
+    assert_eq!(server.requested().len(), 1, "{:?}", server.requested());
+    assert!(
+        !sandbox
+            .engine_folder_of("0.0.0-missing")
+            .join(EngineCache::engine_file_name("kwyckr"))
+            .exists()
+    );
+    assert!(!sandbox.file("ran").exists());
+}
+
+#[test]
 fn a_pinned_version_that_is_not_cached_and_has_no_network_names_the_release() {
     let sandbox = pin_sandbox("offline");
     let pin = format!(
@@ -654,7 +695,7 @@ fn a_pinned_version_that_is_not_cached_and_has_no_network_names_the_release() {
         "{message}"
     );
     assert!(
-        message.contains("Release: http://127.0.0.1:9/KWYCKR/releases/download/0.0.0-offline"),
+        message.contains("Release: http://127.0.0.1:9/KWYCKR/releases/download/v0.0.0-offline"),
         "{message}"
     );
 }

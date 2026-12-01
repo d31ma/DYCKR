@@ -17,6 +17,8 @@ pub struct EngineDownload<'a> {
 impl EngineDownload<'_> {
     const RELEASE_HOST: &'static str = "https://github.com/d31ma";
     const HOST_VARIABLE: &'static str = "YCKR_RELEASE_BASE";
+    const TAG_PREFIX: &'static str = "v";
+    const NOT_FOUND: u16 = 404;
 
     pub fn install(&self, binary: &Path, partial: &Path) -> Result<(), String> {
         let release = self.release_url()?;
@@ -34,10 +36,15 @@ impl EngineDownload<'_> {
 
     fn release_url(&self) -> Result<String, String> {
         let host = self.release_host()?;
-        Ok(format!(
-            "{}/{}/releases/download/{}",
-            host, self.repo, self.version
-        ))
+        Ok(Self::release_url_for(&host, self.repo, self.version))
+    }
+
+    #[must_use]
+    pub fn release_url_for(host: &str, repo: &str, version: &str) -> String {
+        format!(
+            "{host}/{repo}/releases/download/{}{version}",
+            Self::TAG_PREFIX
+        )
     }
 
     pub fn require_pin_for_other_host(
@@ -73,11 +80,29 @@ impl EngineDownload<'_> {
     fn fetch(&self, url: &str, release: &str) -> Result<Vec<u8>, String> {
         let response = ureq::get(url)
             .call()
-            .map_err(|error| self.not_cached(release, &error.to_string()))?;
+            .map_err(|error| self.download_failure(release, url, &error))?;
         response
             .into_body()
             .read_to_vec()
             .map_err(|error| self.not_cached(release, &error.to_string()))
+    }
+
+    fn download_failure(&self, release: &str, url: &str, error: &ureq::Error) -> String {
+        if matches!(error, ureq::Error::StatusCode(Self::NOT_FOUND)) {
+            return self.missing_file(release, url);
+        }
+        self.not_cached(release, &error.to_string())
+    }
+
+    fn missing_file(&self, release: &str, url: &str) -> String {
+        let file = url.rsplit('/').next().unwrap_or(url);
+        format!(
+            "the release {release} has no {file}, so {} {} cannot be downloaded for {}. Nothing was cached; name a version that has a {} build for this platform",
+            self.engine,
+            self.version,
+            EngineName::platform(env::consts::OS, env::consts::ARCH),
+            self.engine
+        )
     }
 
     fn not_cached(&self, release: &str, error: &str) -> String {
@@ -121,4 +146,29 @@ impl EngineDownload<'_> {
 
     #[cfg(not(unix))]
     fn make_runnable(_path: &Path) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EngineDownload;
+    use crate::engine_version::EngineVersion;
+
+    const HOST: &str = "https://github.com/d31ma";
+
+    #[test]
+    fn the_release_url_names_the_v_tag() {
+        assert_eq!(
+            EngineDownload::release_url_for(HOST, "KWYCKR", "26.49.1"),
+            "https://github.com/d31ma/KWYCKR/releases/download/v26.49.1"
+        );
+    }
+
+    #[test]
+    fn a_version_given_with_a_v_gets_one_v_in_the_url() {
+        let version = EngineVersion::normalize("v26.49.1").expect("version");
+        assert_eq!(
+            EngineDownload::release_url_for(HOST, "BYCKR", &version),
+            "https://github.com/d31ma/BYCKR/releases/download/v26.49.1"
+        );
+    }
 }
