@@ -64,7 +64,7 @@ impl BackendRecord {
 
     pub fn read(folder: &RendezvousFolder) -> io::Result<Option<Self>> {
         let path = folder.record_path();
-        let file = Self::open_if_present(&path)?;
+        let file = Self::open_checked_if_present(folder, &path)?;
         file.map(|file| Self::checked_record(&path, file))
             .transpose()
     }
@@ -146,8 +146,15 @@ impl BackendRecord {
         })
     }
 
-    fn open_if_present(path: &Path) -> io::Result<Option<File>> {
-        File::open(path).map(Some).or_else(Self::missing_is_none)
+    fn open_checked_if_present(folder: &RendezvousFolder, path: &Path) -> io::Result<Option<File>> {
+        Self::open_checked(folder, path)
+            .map(Some)
+            .or_else(Self::missing_is_none)
+    }
+
+    fn open_checked(folder: &RendezvousFolder, path: &Path) -> io::Result<File> {
+        PrivateFile::require_private_folder(folder.path())?;
+        File::open(path)
     }
 
     fn missing_is_none(error: io::Error) -> io::Result<Option<File>> {
@@ -429,5 +436,45 @@ mod tests {
         assert!(text.starts_with(&format!("O:{me}D:P")), "{text}");
         assert_eq!(text.matches('(').count(), 1, "{text}");
         assert!(text.ends_with(&format!("(A;;FA;;;{me})")), "{text}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_record_in_a_folder_that_other_users_can_read_is_refused_on_read() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        let output = std::process::Command::new("icacls")
+            .arg(folder.path())
+            .args(["/grant", "*S-1-5-32-545:(R)"])
+            .output()
+            .expect("icacls");
+        assert!(output.status.success(), "icacls: {output:?}");
+        let error = BackendRecord::read(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("S-1-5-32-545"), "{error}");
+        assert!(!error.to_string().contains(secret.text()), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_in_a_folder_that_other_users_can_read_is_refused_on_read() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o750))
+            .expect("mode");
+        let error = BackendRecord::read(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(!error.to_string().contains(secret.text()), "{error}");
     }
 }
