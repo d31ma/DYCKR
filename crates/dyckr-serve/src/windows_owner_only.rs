@@ -35,6 +35,7 @@ impl WindowsOwnerOnly {
     const FOLDER_INHERIT: &'static str = "OICI";
 
     pub fn make_folder(path: &Path) -> io::Result<()> {
+        Self::require_absolute(path)?;
         let parent = Self::parent_of(path)?;
         let top = Self::parent_of(parent)?;
         Self::require_private_parent(Self::parent_of(top)?)?;
@@ -48,6 +49,7 @@ impl WindowsOwnerOnly {
     }
 
     pub fn require_private_folder(path: &Path) -> io::Result<()> {
+        Self::require_absolute(path)?;
         let parent = Self::parent_of(path)?;
         let top = Self::parent_of(parent)?;
         Self::require_private_parent(Self::parent_of(top)?)?;
@@ -71,6 +73,19 @@ impl WindowsOwnerOnly {
 
     pub fn open_for_security(path: &Path) -> io::Result<File> {
         Self::open_folder(path, Self::PARENT_ACCESS)
+    }
+
+    fn require_absolute(path: &Path) -> io::Result<()> {
+        if path.is_absolute() {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not an absolute path (check LOCALAPPDATA), so yckr does not use it",
+                path.display()
+            ),
+        ))
     }
 
     fn parent_of(path: &Path) -> io::Result<&Path> {
@@ -331,9 +346,12 @@ mod tests {
         let base = TestFolder::new("owner-junction-key").expect("base");
         std::fs::create_dir(base.path().join("run")).expect("run");
         let path = base.path().join("run").join("key");
-        junction(&path, &base.path().join("elsewhere"));
+        let target = base.path().join("elsewhere");
+        junction(&path, &target);
+        let before = folder_text(&target);
         let error = WindowsOwnerOnly::make_folder(&path).expect_err("refused");
         assert!(error.to_string().contains("reparse point"), "{error}");
+        assert_eq!(folder_text(&target), before);
     }
 
     #[test]
@@ -406,5 +424,27 @@ mod tests {
         let error = WindowsOwnerOnly::create_file(&path).expect_err("refused");
         assert!(error.to_string().contains(USERS), "{error}");
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_relative_folder_path_is_refused() {
+        let error = WindowsOwnerOnly::make_folder(Path::new(r"yckr\run\key")).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(
+            error.to_string().contains("not an absolute path"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs DYCKR_TEST_LOCKED_FOLDER: a folder made by the elevated token, owned by Administrators, where this user has read only; run on the limited token"]
+    fn a_folder_this_user_cannot_change_is_refused_and_left_as_it_was() {
+        let path = std::path::PathBuf::from(
+            std::env::var_os("DYCKR_TEST_LOCKED_FOLDER").expect("DYCKR_TEST_LOCKED_FOLDER"),
+        );
+        let before = folder_text(&path);
+        assert!(before.starts_with(ADMINISTRATORS_OWNER), "{before}");
+        assert!(WindowsOwnerOnly::make_folder(&path).is_err());
+        assert_eq!(folder_text(&path), before);
     }
 }
