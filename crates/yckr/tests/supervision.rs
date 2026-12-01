@@ -1,54 +1,28 @@
 #![cfg(all(unix, feature = "test-product"))]
 
+#[path = "support/engine_cache.rs"]
+mod engine_cache;
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use sha2::{Digest, Sha256};
+use engine_cache::EngineCache;
 
 struct Sandbox {
     root: PathBuf,
 }
 
 impl Sandbox {
-    const VERSION: &'static str = "0.0.0-test";
+    const VERSION: &'static str = EngineCache::VERSION;
     const WAIT: Duration = Duration::from_secs(20);
 
     fn new(name: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|time| time.as_nanos())
-            .unwrap_or_default();
-        let root = std::env::temp_dir().join(format!(
-            "yckr-supervision-{name}-{}-{nanos}",
-            std::process::id()
-        ));
-        fs::create_dir_all(root.join(".git")).expect("project root mark");
-        let sandbox = Self { root };
-        sandbox.install("kw", "kwyckr");
-        sandbox.install("k", "kyckr");
-        sandbox
-    }
-
-    fn install(&self, flag: &str, name: &str) {
-        let folder = self
-            .root
-            .join("cache")
-            .join(flag)
-            .join(Self::VERSION)
-            .join(platform());
-        fs::create_dir_all(&folder).expect("engine folder");
-        let bytes = fs::read(env!("CARGO_BIN_EXE_yckr-test-product")).expect("test product");
-        let engine = folder.join(name);
-        fs::write(&engine, &bytes).expect("engine");
-        fs::set_permissions(&engine, fs::Permissions::from_mode(0o755)).expect("engine mode");
-        fs::write(
-            folder.join(format!("{name}.sha256")),
-            format!("{}\n", sha256(&bytes)),
-        )
-        .expect("engine record");
+        let root = EngineCache::project_root(&format!("supervision-{name}"));
+        EngineCache::install(&root, "kw", "kwyckr");
+        EngineCache::install(&root, "k", "kyckr");
+        Self { root }
     }
 
     fn command(&self, flag: &str, name: &str, mode: &str, extra: &[&str]) -> Command {
@@ -150,22 +124,6 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn platform() -> String {
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x64",
-        other => other,
-    };
-    format!("{}-{arch}", std::env::consts::OS)
 }
 
 fn text(bytes: &[u8]) -> String {

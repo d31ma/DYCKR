@@ -116,7 +116,7 @@ impl ProductProcess {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use std::io;
     use std::path::Path;
@@ -151,17 +151,76 @@ mod tests {
         }
     }
 
-    fn shell(script: &str) -> Child {
-        let arguments = [String::from("-c"), String::from(script)];
-        let (child, _real_stdin) =
-            ProductProcess::spawn(Path::new("/bin/sh"), &arguments).expect("spawn the shell");
-        child
+    struct ChildPrograms;
+
+    impl ChildPrograms {
+        const GONE_WAIT: Duration = Duration::from_secs(2);
+        const GONE_POLL: Duration = Duration::from_millis(50);
+
+        fn start(program: &str, arguments: &[&str]) -> Child {
+            let arguments: Vec<String> = arguments
+                .iter()
+                .map(|argument| (*argument).to_owned())
+                .collect();
+            let (child, _real_stdin) =
+                ProductProcess::spawn(Path::new(program), &arguments).expect("spawn the child");
+            child
+        }
+
+        #[cfg(unix)]
+        fn exits_with_5() -> Child {
+            Self::start("/bin/sh", &["-c", "exit 5"])
+        }
+
+        #[cfg(windows)]
+        fn exits_with_5() -> Child {
+            Self::start("cmd.exe", &["/d", "/c", "exit 5"])
+        }
+
+        #[cfg(unix)]
+        fn hangs() -> Child {
+            Self::start("/bin/sh", &["-c", "exec sleep 30"])
+        }
+
+        #[cfg(windows)]
+        fn hangs() -> Child {
+            Self::start("ping.exe", &["-n", "31", "127.0.0.1"])
+        }
+
+        #[cfg(unix)]
+        fn is_running(pid: u32) -> bool {
+            std::process::Command::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .status()
+                .expect("/bin/kill -0")
+                .success()
+        }
+
+        #[cfg(windows)]
+        fn is_running(pid: u32) -> bool {
+            let output = std::process::Command::new("tasklist")
+                .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+                .output()
+                .expect("tasklist");
+            String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+        }
+
+        fn is_gone_within_the_wait(pid: u32) -> bool {
+            let begun = Instant::now();
+            while begun.elapsed() < Self::GONE_WAIT {
+                if !Self::is_running(pid) {
+                    return true;
+                }
+                std::thread::sleep(Self::GONE_POLL);
+            }
+            !Self::is_running(pid)
+        }
     }
 
     #[tokio::test]
     async fn a_product_that_exits_before_it_takes_the_token_gives_its_own_code() {
         let token = ControlToken::fresh().expect("token");
-        let child = shell("exit 5");
+        let child = ChildPrograms::exits_with_5();
         let started = ProductProcess::start(child, Box::new(BrokenPipeSink), &token).await;
         assert!(matches!(started, Ok(Started::ExitedEarly(exit)) if exit.code == 5));
     }
@@ -169,20 +228,20 @@ mod tests {
     #[tokio::test]
     async fn a_product_that_refuses_the_token_and_hangs_is_stopped_within_the_bound() {
         let token = ControlToken::fresh().expect("token");
-        let child = shell("exec sleep 30");
+        let child = ChildPrograms::hangs();
         let pid = child.id().expect("the product's pid");
         let begun = Instant::now();
         let started = ProductProcess::start(child, Box::new(BrokenPipeSink), &token).await;
+        let elapsed = begun.elapsed();
         let message = started.err().expect("the start is refused");
-        let still_there = std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .status()
-            .expect("kill -0");
         assert!(
             message.contains("did not exit; it was stopped"),
             "{message}"
         );
-        assert!(begun.elapsed() < Duration::from_secs(5));
-        assert!(!still_there.success(), "the product {pid} is still running");
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+        assert!(
+            ChildPrograms::is_gone_within_the_wait(pid),
+            "the product {pid} is still running"
+        );
     }
 }
