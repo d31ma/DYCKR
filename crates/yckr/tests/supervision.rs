@@ -194,6 +194,47 @@ fn sigterm_stops_a_supervised_product_within_one_grace() {
     assert!(sandbox.file("stopped").exists());
 }
 
+#[cfg(windows)]
+fn send_ctrl_break(group: u32) {
+    use base64::Engine as _;
+    const SCRIPT: &str = "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class ConsoleEvents { [DllImport(\"kernel32.dll\", SetLastError = true)] public static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint processGroupId); }'; if (-not [ConsoleEvents]::GenerateConsoleCtrlEvent(1, [uint32]$env:YCKR_TEST_GROUP)) { exit 1 }";
+    let utf16: Vec<u8> = SCRIPT.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    let status = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .env("YCKR_TEST_GROUP", group.to_string())
+        .status()
+        .expect("run powershell");
+    assert!(status.success(), "GenerateConsoleCtrlEvent: {status}");
+}
+
+#[cfg(windows)]
+#[test]
+fn ctrl_break_stops_a_supervised_product_within_one_grace() {
+    use std::os::windows::process::CommandExt as _;
+    const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let sandbox = Sandbox::new("break");
+    let mut command = sandbox.command("kw", "kwyckr", "serve", &[]);
+    command.creation_flags(NEW_PROCESS_GROUP);
+    let child = command.spawn().expect("start yckr");
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    std::thread::sleep(Duration::from_millis(300));
+    send_ctrl_break(child.id());
+    let output = Sandbox::finish(child, Sandbox::WAIT);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{message}");
+    assert!(
+        message.contains("yckr: running kwyckr 0.0.0-test (sha256 "),
+        "{message}"
+    );
+    assert!(
+        message.contains("yckr: kwyckr 0.0.0-test (abc1234) ready at 127.0.0.1:41234"),
+        "{message}"
+    );
+    assert!(sandbox.file("stopped").exists());
+    assert!(sandbox.file("ctrl-break").exists());
+}
+
 #[test]
 fn the_launcher_welcomes_a_product_with_the_right_token() {
     let sandbox = Sandbox::new("welcome");

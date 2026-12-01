@@ -5,6 +5,12 @@ pub struct StopSignal {
     interrupt: tokio::signal::unix::Signal,
     #[cfg(unix)]
     terminate: tokio::signal::unix::Signal,
+    #[cfg(windows)]
+    interrupt: tokio::signal::windows::CtrlC,
+    #[cfg(windows)]
+    break_key: tokio::signal::windows::CtrlBreak,
+    #[cfg(windows)]
+    close: tokio::signal::windows::CtrlClose,
     external: Option<watch::Receiver<bool>>,
 }
 
@@ -21,9 +27,18 @@ impl StopSignal {
         })
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     pub fn listen(external: Option<watch::Receiver<bool>>) -> Result<Self, String> {
-        Ok(Self { external })
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
+        let interrupt = ctrl_c().map_err(Self::failure)?;
+        let break_key = ctrl_break().map_err(Self::failure)?;
+        let close = ctrl_close().map_err(Self::failure)?;
+        Ok(Self {
+            interrupt,
+            break_key,
+            close,
+            external,
+        })
     }
 
     #[cfg(unix)]
@@ -35,10 +50,12 @@ impl StopSignal {
         }
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     pub async fn received(&mut self) {
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
+            _ = self.interrupt.recv() => {}
+            _ = self.break_key.recv() => {}
+            _ = self.close.recv() => {}
             () = Self::external_stop(self.external.as_mut()) => {}
         }
     }
@@ -52,7 +69,6 @@ impl StopSignal {
         }
     }
 
-    #[cfg(unix)]
     fn failure(error: std::io::Error) -> String {
         format!("cannot listen for stop signals: {error}")
     }

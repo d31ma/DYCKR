@@ -303,7 +303,34 @@ fn run_engine_script() {
     exit(engine.run(&text));
 }
 
+#[cfg(windows)]
+fn watch_console_break() {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    let registered = {
+        let _entered = runtime.enter();
+        tokio::signal::windows::ctrl_break()
+    };
+    let Ok(mut events) = registered else {
+        return;
+    };
+    let sandbox = PathBuf::from(env::var("SANDBOX").unwrap_or_default());
+    thread::spawn(move || {
+        runtime.block_on(async move {
+            while events.recv().await.is_some() {
+                let _ = fs::write(sandbox.join("ctrl-break"), "");
+            }
+        });
+    });
+}
+
 fn main() {
     run_engine_script();
+    #[cfg(windows)]
+    watch_console_break();
     TestProduct::from_environment().run();
 }
