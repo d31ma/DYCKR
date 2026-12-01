@@ -7,10 +7,27 @@ import { spawnSync } from 'node:child_process';
 class JvmTest {
   static root = new URL('../', import.meta.url);
   static builtinsLiteral = /const NONE: &'static str = ("(?:[^"\\]|\\.)*");/;
+  static windowsBatchCommands = new Set(['kotlinc']);
+  static shellUnsafe = /[&|<>^%!"]/;
+}
+
+function windowsBatch(command, args) {
+  for (const argument of args) {
+    if (JvmTest.shellUnsafe.test(argument)) {
+      throw new Error(`${command}: the argument ${JSON.stringify(argument)} has a character that the Windows shell would interpret`);
+    }
+  }
+  return { command: `${command}.bat`, args: args.map((argument) => `"${argument}"`), options: { shell: true } };
+}
+
+function launch(command, args) {
+  if (process.platform === 'win32' && JvmTest.windowsBatchCommands.has(command)) return windowsBatch(command, args);
+  return { command, args, options: {} };
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
+  const started = launch(command, args);
+  const result = spawnSync(started.command, started.args, { encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024, ...started.options });
   assert.equal(result.error, undefined, `${command}: ${result.error}`);
   assert.equal(result.status, 0, `${command} failed:\n${result.stdout}\n${result.stderr}`);
   if (result.stdout.trim()) console.log(result.stdout.trim());
