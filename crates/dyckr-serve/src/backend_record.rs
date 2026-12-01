@@ -1,9 +1,13 @@
 use crate::backend_secret::BackendSecret;
 use crate::private_file::PrivateFile;
 use crate::rendezvous_folder::RendezvousFolder;
+use crate::utils::failed_write::FailedWrite;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
 use std::fmt;
-use std::io;
+use std::fs::File;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tachyon_contracts::{ProductIdentity, ProductName};
 
@@ -24,6 +28,11 @@ pub struct BackendRecord {
 impl BackendRecord {
     pub const PROTOCOL_VERSION: u16 = 1;
     const HIDDEN: &'static str = "<hidden>";
+    const RANDOM_BYTES: usize = 16;
+    const RANDOM_HEX_DIGITS: usize = 32;
+    const NAME_SEPARATOR: char = '.';
+    const TEMPORARY_END: &'static str = ".tmp";
+    const BOTH: [bool; 2] = [true, true];
 
     #[must_use]
     pub fn new(product: &ProductIdentity, address: String, secret: &BackendSecret) -> Self {
@@ -46,20 +55,17 @@ impl BackendRecord {
 
     pub fn write(&self, folder: &RendezvousFolder) -> io::Result<()> {
         folder.create()?;
+        Self::remove_stale_temporaries(folder)?;
         let text = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        let temporary = folder.path().join(format!(
-            "{}.{}.tmp",
-            RendezvousFolder::RECORD_FILE,
-            self.pid
-        ));
+        let temporary = folder.path().join(Self::temporary_name()?);
         PrivateFile::write(&temporary, &text)?;
-        std::fs::rename(&temporary, folder.record_path())
+        Self::renamed_or_removed(&temporary, &folder.record_path())
     }
 
     pub fn read(folder: &RendezvousFolder) -> io::Result<Option<Self>> {
         let path = folder.record_path();
-        let text = Self::text_if_present(&path)?;
-        text.map(|text| Self::checked_record(&path, &text))
+        let file = Self::open_if_present(&path)?;
+        file.map(|file| Self::checked_record(&path, file))
             .transpose()
     }
 
@@ -67,9 +73,67 @@ impl BackendRecord {
         Self::ignore_missing(std::fs::remove_file(folder.record_path()))
     }
 
-    fn checked_record(path: &std::path::Path, text: &str) -> io::Result<Self> {
-        PrivateFile::require_private(path)?;
-        serde_json::from_str(text).map_err(|error| {
+    fn temporary_name() -> io::Result<String> {
+        let mut bytes = [0_u8; Self::RANDOM_BYTES];
+        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+        Ok(format!(
+            "{}.{:032x}{}",
+            RendezvousFolder::RECORD_FILE,
+            u128::from_be_bytes(bytes),
+            Self::TEMPORARY_END
+        ))
+    }
+
+    fn renamed_or_removed(temporary: &Path, record: &Path) -> io::Result<()> {
+        std::fs::rename(temporary, record).map_err(|error| FailedWrite::cleaned(temporary, error))
+    }
+
+    fn remove_stale_temporaries(folder: &RendezvousFolder) -> io::Result<()> {
+        for path in Self::temporary_paths(folder.path())? {
+            Self::remove_if_own(&path)?;
+        }
+        Ok(())
+    }
+
+    fn temporary_paths(folder: &Path) -> io::Result<Vec<PathBuf>> {
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            paths.extend(Self::has_temporary_name(&path).then_some(path));
+        }
+        Ok(paths)
+    }
+
+    fn has_temporary_name(path: &Path) -> bool {
+        let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
+        let middle = name
+            .strip_prefix(RendezvousFolder::RECORD_FILE)
+            .and_then(|rest| rest.strip_prefix(Self::NAME_SEPARATOR))
+            .and_then(|rest| rest.strip_suffix(Self::TEMPORARY_END))
+            .unwrap_or_default();
+        Self::is_random_hex(middle)
+    }
+
+    fn is_random_hex(text: &str) -> bool {
+        let checks = [
+            text.len() == Self::RANDOM_HEX_DIGITS,
+            text.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        ];
+        checks == Self::BOTH
+    }
+
+    fn remove_if_own(path: &Path) -> io::Result<()> {
+        if !PrivateFile::is_own_regular_file(path)? {
+            return Ok(());
+        }
+        std::fs::remove_file(path)
+    }
+
+    fn checked_record(path: &Path, mut file: File) -> io::Result<Self> {
+        PrivateFile::require_private_open(path, &file)?;
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        serde_json::from_str(&text).map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{} is not a valid backend record: {error}", path.display()),
@@ -77,12 +141,15 @@ impl BackendRecord {
         })
     }
 
-    fn text_if_present(path: &std::path::Path) -> io::Result<Option<String>> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+    fn open_if_present(path: &Path) -> io::Result<Option<File>> {
+        File::open(path).map(Some).or_else(Self::missing_is_none)
+    }
+
+    fn missing_is_none(error: io::Error) -> io::Result<Option<File>> {
+        if error.kind() == io::ErrorKind::NotFound {
+            return Ok(None);
         }
+        Err(error)
     }
 
     fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
@@ -122,6 +189,7 @@ impl fmt::Debug for BackendRecord {
 mod tests {
     use super::BackendRecord;
     use crate::backend_secret::BackendSecret;
+    use crate::private_file::PrivateFile;
     use crate::rendezvous_folder::RendezvousFolder;
     use crate::test_folder::TestFolder;
     use tachyon_contracts::{ProductIdentity, ProductName};
@@ -216,5 +284,68 @@ mod tests {
         let error = BackendRecord::read(&folder).expect_err("refused");
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(!error.to_string().contains(secret.text()), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_record_in_a_new_folder_can_be_read_back_on_windows() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        let read = BackendRecord::read(&folder).expect("read").expect("record");
+        assert_eq!(read.secret().text(), secret.text());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_record_whose_access_list_was_widened_later_is_refused() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        let output = std::process::Command::new("icacls")
+            .arg(folder.record_path())
+            .args(["/grant", "*S-1-5-32-545:R"])
+            .output()
+            .expect("icacls");
+        assert!(output.status.success(), "icacls: {output:?}");
+        let error = BackendRecord::read(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("S-1-5-32-545"), "{error}");
+        assert!(error.to_string().contains("icacls"), "{error}");
+        assert!(!error.to_string().contains(secret.text()), "{error}");
+    }
+
+    #[test]
+    fn stale_temporary_records_of_this_user_are_removed_and_other_files_are_kept() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        folder.create().expect("folder");
+        let stale = folder
+            .path()
+            .join("backend.json.0123456789abcdef0123456789abcdef.tmp");
+        PrivateFile::write(&stale, b"old").expect("stale");
+        let notes = folder.path().join("backend.json.notes.tmp");
+        std::fs::write(&notes, b"keep").expect("notes");
+        let named_folder = folder
+            .path()
+            .join("backend.json.fedcba9876543210fedcba9876543210.tmp");
+        std::fs::create_dir(&named_folder).expect("folder with the name");
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        assert!(!stale.exists());
+        assert!(notes.exists());
+        assert!(named_folder.is_dir());
+        assert!(folder.record_path().exists());
     }
 }

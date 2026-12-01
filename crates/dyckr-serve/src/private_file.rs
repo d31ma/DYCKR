@@ -1,9 +1,12 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
+use crate::utils::failed_write::FailedWrite;
 #[cfg(windows)]
 use crate::windows_access_list::WindowsAccessList;
+#[cfg(windows)]
+use crate::windows_owner_only::WindowsOwnerOnly;
 
 pub struct PrivateFile;
 
@@ -14,21 +17,61 @@ impl PrivateFile {
     pub const FOLDER_MODE: u32 = 0o700;
     #[cfg(unix)]
     const OTHERS_MASK: u32 = 0o077;
+    #[cfg(unix)]
+    const BOTH: [bool; 2] = [true, true];
 
     pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        let mut file = Self::create(path)?;
+        let file = Self::create(path)?;
+        Self::filled_or_removed(path, file, bytes)
+    }
+
+    #[cfg(unix)]
+    pub fn is_own_regular_file(path: &Path) -> io::Result<bool> {
+        let metadata = fs::symlink_metadata(path)?;
+        let me = rustix::process::geteuid().as_raw();
+        Ok(Self::own_regular(&metadata, me))
+    }
+
+    #[cfg(windows)]
+    pub fn is_own_regular_file(path: &Path) -> io::Result<bool> {
+        let metadata = fs::symlink_metadata(path)?;
+        Self::owned_if_regular(path, &metadata)
+    }
+
+    #[cfg(unix)]
+    pub fn make_folder(path: &Path) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::create_dir_all(path)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(Self::FOLDER_MODE))
+    }
+
+    #[cfg(windows)]
+    pub fn make_folder(path: &Path) -> io::Result<()> {
+        WindowsOwnerOnly::make_folder(path)
+    }
+
+    fn filled_or_removed(path: &Path, file: File, bytes: &[u8]) -> io::Result<()> {
+        Self::fill(file, bytes).map_err(|error| FailedWrite::cleaned(path, error))
+    }
+
+    fn fill(mut file: File, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()
     }
 
-    pub fn make_folder(path: &Path) -> io::Result<()> {
-        fs::create_dir_all(path)?;
-        Self::restrict_folder(path)
+    #[cfg(unix)]
+    fn own_regular(metadata: &fs::Metadata, me: u32) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        [metadata.is_file(), metadata.uid() == me] == Self::BOTH
     }
 
-    pub fn require_private(path: &Path) -> io::Result<()> {
-        let metadata = fs::metadata(path)?;
-        Self::require_owner_only(path, &metadata)
+    #[cfg(windows)]
+    fn owned_if_regular(path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
+        if !metadata.is_file() {
+            return Ok(false);
+        }
+        let file = WindowsOwnerOnly::open_for_security(path)?;
+        WindowsAccessList::is_owned_by_this_user(path, &file)
     }
 
     #[cfg(unix)]
@@ -45,33 +88,16 @@ impl PrivateFile {
     #[cfg(unix)]
     fn create(path: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt as _;
-        OpenOptions::new()
+        fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(Self::FILE_MODE)
             .open(path)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     fn create(path: &Path) -> io::Result<File> {
-        OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(path)
-    }
-
-    #[cfg(unix)]
-    fn restrict_folder(path: &Path) -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(path, fs::Permissions::from_mode(Self::FOLDER_MODE))
-    }
-
-    #[cfg(not(unix))]
-    #[allow(clippy::unnecessary_wraps)]
-    fn restrict_folder(_path: &Path) -> io::Result<()> {
-        Ok(())
+        WindowsOwnerOnly::create_file(path)
     }
 
     #[cfg(unix)]
@@ -113,12 +139,6 @@ impl PrivateFile {
             ),
         ))
     }
-
-    #[cfg(not(unix))]
-    #[allow(clippy::unnecessary_wraps)]
-    fn require_owner_only(_path: &Path, _metadata: &fs::Metadata) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 #[cfg(all(test, unix))]
@@ -138,7 +158,8 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600);
-        PrivateFile::require_private(&path).expect("private");
+        let file = std::fs::File::open(&path).expect("open");
+        PrivateFile::require_private_open(&path, &file).expect("private");
     }
 
     #[test]
@@ -147,7 +168,8 @@ mod tests {
         let path = folder.path().join("file");
         std::fs::write(&path, b"text").expect("write");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("mode");
-        let error = PrivateFile::require_private(&path).expect_err("refused");
+        let file = std::fs::File::open(&path).expect("open");
+        let error = PrivateFile::require_private_open(&path, &file).expect_err("refused");
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(error.to_string().contains("mode 644"), "{error}");
         assert!(error.to_string().contains("chmod 600"), "{error}");
@@ -172,5 +194,27 @@ mod tests {
         let me = rustix::process::geteuid().as_raw();
         let path = std::path::Path::new("backend.key");
         PrivateFile::require_owned_by(path, me, me).expect("owned");
+    }
+
+    #[test]
+    fn an_existing_file_is_never_reused() {
+        let folder = TestFolder::new("private").expect("folder");
+        let path = folder.path().join("record.tmp");
+        std::fs::write(&path, b"old").expect("write");
+        let error = PrivateFile::write(&path, b"new").expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).expect("read"), b"old");
+    }
+
+    #[test]
+    fn only_a_regular_file_of_this_user_counts_as_its_own() {
+        let folder = TestFolder::new("private").expect("folder");
+        let file = folder.path().join("record.tmp");
+        std::fs::write(&file, b"text").expect("write");
+        let link = folder.path().join("link.tmp");
+        std::os::unix::fs::symlink(&file, &link).expect("link");
+        assert!(PrivateFile::is_own_regular_file(&file).expect("file"));
+        assert!(!PrivateFile::is_own_regular_file(&link).expect("link"));
+        assert!(!PrivateFile::is_own_regular_file(folder.path()).expect("folder"));
     }
 }
