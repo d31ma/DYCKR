@@ -17,7 +17,12 @@ function windowsBatch(command, args) {
       throw new Error(`${command}: the argument ${JSON.stringify(argument)} has a character that the Windows shell would interpret`);
     }
   }
-  return { command: `${command}.bat`, args: args.map((argument) => `"${argument}"`), options: { shell: true } };
+  const line = [`${command}.bat`, ...args].map((part) => `"${part}"`).join(' ');
+  return {
+    command: process.env.ComSpec ?? 'cmd.exe',
+    args: ['/d', '/s', '/c', `"${line}"`],
+    options: { windowsVerbatimArguments: true },
+  };
 }
 
 function launch(command, args) {
