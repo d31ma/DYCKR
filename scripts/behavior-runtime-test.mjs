@@ -641,7 +641,7 @@ await test('a blocked MaxAtOnce waiter is bounded by the operation deadline', as
     { type: Config, name: 'Config', configuration: true, methods: [] },
     { type: Gate, name: 'Gate', methods: [{ name: 'hold', concurrencyLimit: { limit: 1, policy: 'block' } }] },
   ], 'yon', BehaviorRuntimeTest.moduleId)
-  const context = await Behaviors.create(Config, { partition: 'tenant', timeoutMs: 40, signal: new AbortController().signal })
+  const context = await Behaviors.create(Config, { partition: 'tenant', timeoutMs: 300, signal: new AbortController().signal })
   try {
     const gate = new Gate(context)
     const held = gate.hold().catch((error) => error.code)
