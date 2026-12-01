@@ -2,6 +2,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
+#[cfg(windows)]
+use crate::windows_access_list::WindowsAccessList;
+
 pub struct PrivateFile;
 
 impl PrivateFile {
@@ -26,6 +29,17 @@ impl PrivateFile {
     pub fn require_private(path: &Path) -> io::Result<()> {
         let metadata = fs::metadata(path)?;
         Self::require_owner_only(path, &metadata)
+    }
+
+    #[cfg(unix)]
+    pub fn require_private_open(path: &Path, file: &File) -> io::Result<()> {
+        let metadata = file.metadata()?;
+        Self::require_owner_only(path, &metadata)
+    }
+
+    #[cfg(windows)]
+    pub fn require_private_open(path: &Path, file: &File) -> io::Result<()> {
+        WindowsAccessList::require_owner_only(path, file)
     }
 
     #[cfg(unix)]
