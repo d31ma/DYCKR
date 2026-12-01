@@ -78,10 +78,16 @@ mod tests {
 mod windows_tests {
     use super::KeyFile;
     use crate::test_folder::TestFolder;
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt as _;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use windows_permissions::constants::{SeObjectType, SecurityInformation};
+    use windows_permissions::wrappers;
 
     const SECRET: &str = "fixture_token_not_a_secret_0000000000000000";
+    const READ_CONTROL: u32 = 0x0002_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
     const USERS: &str = "S-1-5-32-545";
     const EVERYONE: &str = "S-1-1-0";
     const GUESTS: &str = "S-1-5-32-546";
@@ -114,22 +120,25 @@ mod windows_tests {
         path
     }
 
-    fn add_entry(path: &Path, kind: &str, sid: &str) {
-        icacls(path, &[kind.to_owned(), format!("*{sid}:R")]);
+    fn add_entry(path: &Path, kind: &str, account: &str) {
+        icacls(path, &[kind.to_owned(), format!("*{account}:R")]);
     }
 
     fn remove_access_list(path: &Path) {
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$list = Get-Acl -LiteralPath $env:KEY_FILE_PATH; $list.SetSecurityDescriptorSddlForm('D:NO_ACCESS_CONTROL', 'Access'); Set-Acl -LiteralPath $env:KEY_FILE_PATH -AclObject $list",
-            ])
-            .env("KEY_FILE_PATH", path)
-            .output()
-            .expect("powershell");
-        assert!(output.status.success(), "Set-Acl: {output:?}");
+        let mut file = OpenOptions::new()
+            .access_mode(READ_CONTROL | WRITE_DAC)
+            .open(path)
+            .expect("open the key file to change its access list");
+        wrappers::SetSecurityInfo(
+            &mut file,
+            SeObjectType::SE_FILE_OBJECT,
+            SecurityInformation::Dacl,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("a NULL access list");
     }
 
     fn refusal(path: &Path) -> String {
