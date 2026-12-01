@@ -119,6 +119,9 @@ impl TestProduct {
         if self.mode == "exit-before-ready" {
             exit(5);
         }
+        if self.mode == "sleep-then-exit" {
+            self.exit_after_the_token_arrived();
+        }
         let token = Self::read_token();
         self.check_secrecy_rules(&token);
         let control = self.value_after("--control").unwrap_or_default();
@@ -129,6 +132,15 @@ impl TestProduct {
         let mut reader = BufReader::new(stream.try_clone().unwrap_or_else(|_| exit(7)));
         self.record("answer", &Self::read_line(&mut reader));
         self.after_ready(&mut stream, &mut reader);
+    }
+
+    fn exit_after_the_token_arrived(&self) {
+        thread::sleep(Duration::from_millis(300));
+        let token = Self::read_token();
+        if !token.is_empty() {
+            self.record("order", &format!("{} token-received", self.name));
+        }
+        exit(5);
     }
 
     fn check_secrecy_rules(&self, token: &str) {

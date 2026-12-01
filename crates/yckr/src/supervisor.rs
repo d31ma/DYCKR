@@ -15,6 +15,7 @@ use crate::product_exit::ProductExit;
 use crate::product_process::ProductProcess;
 use crate::restart_policy::RestartPolicy;
 use crate::run_end::RunEnd;
+use crate::started::Started;
 use crate::status_lines::StatusLines;
 use crate::status_poll::StatusPoll;
 use crate::stop_signal::StopSignal;
@@ -152,9 +153,13 @@ impl Supervisor {
             Err(message) => return RunEnd::FailedStart(message),
         };
         let arguments = self.arguments(listener);
-        let started_process = ProductProcess::start(&self.product.binary, &arguments, &token).await;
-        let mut process = match started_process {
-            Ok(process) => process,
+        let (child, sink) = match ProductProcess::spawn(&self.product.binary, &arguments) {
+            Ok(spawned) => spawned,
+            Err(message) => return RunEnd::FailedStart(message),
+        };
+        let mut process = match ProductProcess::start(child, sink, &token).await {
+            Ok(Started::Running(process)) => process,
+            Ok(Started::ExitedEarly(exit)) => return Self::exited(exit, false, started),
             Err(message) => return RunEnd::FailedStart(message),
         };
         let until = started + ControlConnection::START_LIMIT;

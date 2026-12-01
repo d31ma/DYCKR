@@ -468,3 +468,12 @@ fn combined_doctor_runs_both_even_when_the_backend_fails() {
     assert_eq!(output.status.code(), Some(4), "{}", text(&output.stderr));
     assert_eq!(sandbox.text("order"), "kyckr doctor\nkwyckr doctor\n");
 }
+
+#[test]
+fn a_product_that_ends_after_the_token_was_written_gives_its_own_code() {
+    let sandbox = Sandbox::new("sleep-then-exit");
+    let output = sandbox.run("k", "kyckr", "sleep-then-exit");
+    assert_eq!(output.status.code(), Some(5), "{}", text(&output.stderr));
+    assert_eq!(sandbox.text("order"), "kyckr start\nkyckr token-received\n");
+    assert_eq!(sandbox.text("runs").lines().count(), 1);
+}
