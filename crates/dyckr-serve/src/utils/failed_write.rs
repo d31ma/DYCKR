@@ -7,10 +7,11 @@ pub struct FailedWrite;
 impl FailedWrite {
     #[must_use]
     pub fn cleaned(path: &Path, error: io::Error) -> io::Error {
-        Self::after_removal(path, error, fs::remove_file(path))
+        Self::with_removal(path, error, fs::remove_file(path))
     }
 
-    fn after_removal(path: &Path, error: io::Error, removal: io::Result<()>) -> io::Error {
+    #[must_use]
+    pub fn with_removal(path: &Path, error: io::Error, removal: io::Result<()>) -> io::Error {
         match removal {
             Ok(()) => error,
             Err(removal) => Self::combined(path, &error, &removal),
@@ -49,7 +50,7 @@ mod tests {
     #[test]
     fn a_removal_that_fails_is_reported_with_the_first_error() {
         let removal = Err(io::Error::new(io::ErrorKind::PermissionDenied, "in use"));
-        let error = FailedWrite::after_removal(
+        let error = FailedWrite::with_removal(
             Path::new("record.tmp"),
             io::Error::other("disk full"),
             removal,

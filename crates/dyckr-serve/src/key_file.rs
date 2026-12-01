@@ -1,6 +1,5 @@
 use crate::backend_secret::BackendSecret;
 use crate::private_file::PrivateFile;
-use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
 use tachyon_contracts::ControlTokenForm;
@@ -9,7 +8,7 @@ pub struct KeyFile;
 
 impl KeyFile {
     pub fn read(path: &Path) -> io::Result<BackendSecret> {
-        let mut file = File::open(path)?;
+        let mut file = PrivateFile::open_for_reading(path)?;
         PrivateFile::require_private_open(path, &file)?;
         let mut text = String::new();
         file.read_to_string(&mut text)?;
@@ -60,6 +59,18 @@ mod tests {
         let path = key_file(&folder, SECRET, 0o644);
         let error = KeyFile::read(&path).expect_err("refused");
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(!error.to_string().contains(SECRET), "{error}");
+    }
+
+    #[test]
+    fn a_key_file_that_is_a_symbolic_link_is_refused() {
+        let folder = TestFolder::new("key").expect("folder");
+        let path = key_file(&folder, SECRET, 0o600);
+        let link = folder.path().join("linked.key");
+        std::os::unix::fs::symlink(&path, &link).expect("link");
+        let error = KeyFile::read(&link).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("symbolic link"), "{error}");
         assert!(!error.to_string().contains(SECRET), "{error}");
     }
 

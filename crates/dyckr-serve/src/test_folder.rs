@@ -14,7 +14,15 @@ impl TestFolder {
             std::process::id()
         ));
         std::fs::create_dir_all(&path)?;
+        #[cfg(unix)]
+        Self::make_private(&path)?;
         Ok(Self { path })
+    }
+
+    #[cfg(unix)]
+    fn make_private(path: &Path) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
     }
 
     pub fn path(&self) -> &Path {

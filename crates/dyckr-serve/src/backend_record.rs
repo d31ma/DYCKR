@@ -1,13 +1,12 @@
 use crate::backend_secret::BackendSecret;
 use crate::private_file::PrivateFile;
+use crate::private_folder::PrivateFolder;
 use crate::rendezvous_folder::RendezvousFolder;
-use crate::utils::failed_write::FailedWrite;
 use serde::{Deserialize, Serialize};
-use std::ffi::OsStr;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tachyon_contracts::{ProductIdentity, ProductName};
 
@@ -54,17 +53,17 @@ impl BackendRecord {
     }
 
     pub fn write(&self, folder: &RendezvousFolder) -> io::Result<()> {
-        folder.create()?;
-        Self::remove_stale_temporaries(folder)?;
+        let private = PrivateFolder::make(folder.path())?;
+        Self::remove_stale_temporaries(&private)?;
         let text = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        let temporary = folder.path().join(Self::temporary_name()?);
-        PrivateFile::write(&temporary, &text)?;
-        Self::renamed_or_removed(&temporary, &folder.record_path())
+        let temporary = Self::temporary_name()?;
+        private.write_new(&temporary, &text)?;
+        private.rename_or_remove(&temporary, RendezvousFolder::RECORD_FILE)
     }
 
     pub fn read(folder: &RendezvousFolder) -> io::Result<Option<Self>> {
         let path = folder.record_path();
-        let file = Self::open_checked_if_present(folder, &path)?;
+        let file = Self::open_checked_if_present(folder)?;
         file.map(|file| Self::checked_record(&path, file))
             .transpose()
     }
@@ -74,8 +73,7 @@ impl BackendRecord {
     }
 
     fn remove_checked(folder: &RendezvousFolder) -> io::Result<()> {
-        PrivateFile::require_private_folder(folder.path())?;
-        std::fs::remove_file(folder.record_path())
+        PrivateFolder::open(folder.path())?.remove(RendezvousFolder::RECORD_FILE)
     }
 
     fn temporary_name() -> io::Result<String> {
@@ -89,28 +87,20 @@ impl BackendRecord {
         ))
     }
 
-    fn renamed_or_removed(temporary: &Path, record: &Path) -> io::Result<()> {
-        std::fs::rename(temporary, record).map_err(|error| FailedWrite::cleaned(temporary, error))
-    }
-
-    fn remove_stale_temporaries(folder: &RendezvousFolder) -> io::Result<()> {
-        for path in Self::temporary_paths(folder.path())? {
-            Self::remove_if_own(&path)?;
+    fn remove_stale_temporaries(private: &PrivateFolder) -> io::Result<()> {
+        for name in Self::temporary_names(private)? {
+            Self::remove_if_own(private, &name)?;
         }
         Ok(())
     }
 
-    fn temporary_paths(folder: &Path) -> io::Result<Vec<PathBuf>> {
-        let mut paths = Vec::new();
-        for entry in std::fs::read_dir(folder)? {
-            let path = entry?.path();
-            paths.extend(Self::has_temporary_name(&path).then_some(path));
-        }
-        Ok(paths)
+    fn temporary_names(private: &PrivateFolder) -> io::Result<Vec<String>> {
+        let mut names = private.names()?;
+        names.retain(|name| Self::has_temporary_name(name));
+        Ok(names)
     }
 
-    fn has_temporary_name(path: &Path) -> bool {
-        let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
+    fn has_temporary_name(name: &str) -> bool {
         let middle = name
             .strip_prefix(RendezvousFolder::RECORD_FILE)
             .and_then(|rest| rest.strip_prefix(Self::NAME_SEPARATOR))
@@ -127,11 +117,11 @@ impl BackendRecord {
         checks == Self::BOTH
     }
 
-    fn remove_if_own(path: &Path) -> io::Result<()> {
-        if !PrivateFile::is_own_regular_file(path)? {
+    fn remove_if_own(private: &PrivateFolder, name: &str) -> io::Result<()> {
+        if !private.is_own_regular_file(name)? {
             return Ok(());
         }
-        std::fs::remove_file(path)
+        private.remove(name)
     }
 
     fn checked_record(path: &Path, mut file: File) -> io::Result<Self> {
@@ -146,15 +136,14 @@ impl BackendRecord {
         })
     }
 
-    fn open_checked_if_present(folder: &RendezvousFolder, path: &Path) -> io::Result<Option<File>> {
-        Self::open_checked(folder, path)
+    fn open_checked_if_present(folder: &RendezvousFolder) -> io::Result<Option<File>> {
+        Self::open_checked(folder)
             .map(Some)
             .or_else(Self::missing_is_none)
     }
 
-    fn open_checked(folder: &RendezvousFolder, path: &Path) -> io::Result<File> {
-        PrivateFile::require_private_folder(folder.path())?;
-        File::open(path)
+    fn open_checked(folder: &RendezvousFolder) -> io::Result<File> {
+        PrivateFolder::open(folder.path())?.open_for_reading(RendezvousFolder::RECORD_FILE)
     }
 
     fn missing_is_none(error: io::Error) -> io::Result<Option<File>> {
@@ -201,7 +190,7 @@ impl fmt::Debug for BackendRecord {
 mod tests {
     use super::BackendRecord;
     use crate::backend_secret::BackendSecret;
-    use crate::private_file::PrivateFile;
+    use crate::private_folder::PrivateFolder;
     use crate::rendezvous_folder::RendezvousFolder;
     use crate::test_folder::TestFolder;
     use tachyon_contracts::{ProductIdentity, ProductName};
@@ -215,7 +204,8 @@ mod tests {
     }
 
     fn folder(base: &TestFolder, project: &TestFolder) -> RendezvousFolder {
-        RendezvousFolder::under(base.path(), project.path()).expect("folder")
+        let run = base.path().join("yckr").join("run");
+        RendezvousFolder::under(&run, project.path()).expect("folder")
     }
 
     #[test]
@@ -340,11 +330,9 @@ mod tests {
         let base = TestFolder::new("base").expect("base");
         let project = TestFolder::new("project").expect("project");
         let folder = folder(&base, &project);
-        folder.create().expect("folder");
-        let stale = folder
-            .path()
-            .join("backend.json.0123456789abcdef0123456789abcdef.tmp");
-        PrivateFile::write(&stale, b"old").expect("stale");
+        let private = PrivateFolder::make(folder.path()).expect("folder");
+        let stale = "backend.json.0123456789abcdef0123456789abcdef.tmp";
+        private.write_new(stale, b"old").expect("stale");
         let notes = folder.path().join("backend.json.notes.tmp");
         std::fs::write(&notes, b"keep").expect("notes");
         let named_folder = folder
@@ -355,7 +343,7 @@ mod tests {
         BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
             .write(&folder)
             .expect("write");
-        assert!(!stale.exists());
+        assert!(!folder.path().join(stale).exists());
         assert!(notes.exists());
         assert!(named_folder.is_dir());
         assert!(folder.record_path().exists());
@@ -485,5 +473,24 @@ mod tests {
         let folder = folder(&base, &project);
         folder.create().expect("folder");
         assert!(BackendRecord::read(&folder).expect("read").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_is_a_symbolic_link_is_refused_on_read() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        let moved = folder.path().join("elsewhere.json");
+        std::fs::rename(folder.record_path(), &moved).expect("move");
+        std::os::unix::fs::symlink(&moved, folder.record_path()).expect("link");
+        let error = BackendRecord::read(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("symbolic link"), "{error}");
+        assert!(!error.to_string().contains(secret.text()), "{error}");
     }
 }

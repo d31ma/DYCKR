@@ -1,4 +1,4 @@
-use crate::private_file::PrivateFile;
+use crate::private_folder::PrivateFolder;
 use crate::rendezvous_lock::RendezvousLock;
 use dyckr::content_digest::ContentDigest;
 use std::io;
@@ -49,12 +49,12 @@ impl RendezvousFolder {
     }
 
     pub fn create(&self) -> io::Result<()> {
-        PrivateFile::make_folder(&self.path)
+        PrivateFolder::make(&self.path).map(drop)
     }
 
     pub fn lock(&self) -> io::Result<Option<RendezvousLock>> {
-        self.create()?;
-        RendezvousLock::try_take(&self.lock_path())
+        let private = PrivateFolder::make(&self.path)?;
+        RendezvousLock::try_lock(private.open_lock(Self::LOCK_FILE)?)
     }
 
     #[cfg(target_os = "macos")]
@@ -138,7 +138,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let base = TestFolder::new("base").expect("base");
         let project = TestFolder::new("project").expect("project");
-        let folder = RendezvousFolder::under(base.path(), project.path()).expect("folder");
+        let run = base.path().join("yckr").join("run");
+        let folder = RendezvousFolder::under(&run, project.path()).expect("folder");
         folder.create().expect("create");
         let mode = std::fs::metadata(folder.path())
             .expect("metadata")
@@ -151,7 +152,8 @@ mod tests {
     fn only_one_holder_gets_the_project_lock_until_it_lets_go() {
         let base = TestFolder::new("base").expect("base");
         let project = TestFolder::new("project").expect("project");
-        let folder = RendezvousFolder::under(base.path(), project.path()).expect("folder");
+        let run = base.path().join("yckr").join("run");
+        let folder = RendezvousFolder::under(&run, project.path()).expect("folder");
         let first = folder.lock().expect("lock");
         assert!(first.is_some());
         assert!(folder.lock().expect("second try").is_none());

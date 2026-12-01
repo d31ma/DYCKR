@@ -13,6 +13,7 @@ pub mod internal_headers;
 pub mod key_file;
 pub mod middleware_outcome;
 pub mod private_file;
+pub mod private_folder;
 mod producer_task_state;
 pub mod producer_tasks;
 pub mod rendezvous_folder;
@@ -27,6 +28,8 @@ pub mod stop_window;
 #[cfg(test)]
 mod test_folder;
 pub mod topic_paths;
+#[cfg(unix)]
+pub mod unix_owner_only;
 pub mod utils;
 #[cfg(windows)]
 pub mod windows_access_list;
