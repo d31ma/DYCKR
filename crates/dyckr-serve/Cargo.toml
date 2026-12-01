@@ -22,6 +22,9 @@ tokio = { version = "1.53.1", features = ["io-util", "macros", "net", "rt", "tim
 tokio-util = { version = "0.7.19", features = ["io"] }
 tower-http = { version = "0.7.0", features = ["set-header"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["process", "std"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-permissions = "=0.2.4"
 

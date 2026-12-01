@@ -2,6 +2,8 @@ use std::fs::File;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
+
+use crate::windows_user_sid::WindowsUserSid;
 use windows_permissions::constants::{AceFlags, AceType, SeObjectType, SecurityInformation};
 use windows_permissions::{Ace, Acl, SecurityDescriptor, Sid, wrappers};
 
@@ -9,7 +11,11 @@ pub struct WindowsAccessList;
 
 impl WindowsAccessList {
     const NO_ACCESS_LIST: &'static str = "NO_ACCESS_CONTROL";
-    const TRUSTED: [&'static str; 3] = ["S-1-5-18", "S-1-5-32-544", "S-1-3-4"];
+    const SYSTEM: &'static str = "S-1-5-18";
+    const ADMINISTRATORS: &'static str = "S-1-5-32-544";
+    const OWNER_RIGHTS: &'static str = "S-1-3-4";
+    const TRUSTED_OWNERS: [&'static str; 2] = [Self::SYSTEM, Self::ADMINISTRATORS];
+    const TRUSTED: [&'static str; 3] = [Self::SYSTEM, Self::ADMINISTRATORS, Self::OWNER_RIGHTS];
     const ALLOW_TYPES: [AceType; 4] = [
         AceType::ACCESS_ALLOWED_ACE_TYPE,
         AceType::ACCESS_ALLOWED_CALLBACK_ACE_TYPE,
@@ -28,12 +34,14 @@ impl WindowsAccessList {
             SeObjectType::SE_FILE_OBJECT,
             SecurityInformation::Owner | SecurityInformation::Dacl,
         )?;
-        Self::check_descriptor(path, &descriptor)
+        let me = WindowsUserSid::current()?;
+        Self::check_descriptor(path, &descriptor, &me)
     }
 
-    fn check_descriptor(path: &Path, descriptor: &SecurityDescriptor) -> io::Result<()> {
+    fn check_descriptor(path: &Path, descriptor: &SecurityDescriptor, me: &str) -> io::Result<()> {
         Self::refuse_missing_list(path, descriptor)?;
         let owner = Self::owner_text(path, descriptor)?;
+        Self::require_trusted_owner(path, &owner, me)?;
         let list = Self::access_list(path, descriptor)?;
         let others = Self::other_users(path, list, &owner)?;
         Self::refuse_other_users(path, &others)
@@ -52,6 +60,20 @@ impl WindowsAccessList {
             .owner()
             .ok_or_else(|| Self::without_owner(path))?;
         Self::sid_text(owner)
+    }
+
+    fn require_trusted_owner(path: &Path, owner: &str, me: &str) -> io::Result<()> {
+        if owner == me || Self::TRUSTED_OWNERS.contains(&owner) {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is owned by {owner}, not by this user ({me}), SYSTEM or Administrators; {}",
+                path.display(),
+                Self::fix(path)
+            ),
+        ))
     }
 
     fn access_list<'a>(path: &Path, descriptor: &'a SecurityDescriptor) -> io::Result<&'a Acl> {
@@ -158,10 +180,12 @@ mod tests {
     use windows_permissions::{LocalBox, SecurityDescriptor};
 
     const USERS: &str = "S-1-5-32-545";
+    const ME: &str = "S-1-5-21-111-222-333-1000";
+    const OTHER: &str = "S-1-5-21-111-222-333-1001";
 
     fn result(text: &str) -> std::io::Result<()> {
         let descriptor: LocalBox<SecurityDescriptor> = text.parse().expect("descriptor");
-        WindowsAccessList::check_descriptor(Path::new("backend.key"), &descriptor)
+        WindowsAccessList::check_descriptor(Path::new("backend.key"), &descriptor, ME)
     }
 
     fn refusal(text: &str) -> String {
@@ -172,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_owner_system_and_administrators_may_have_access() {
-        result("O:BUD:(A;;FA;;;BU)(A;;FA;;;SY)(A;;FA;;;BA)").expect("passes");
+        result(&format!("O:{ME}D:(A;;FA;;;{ME})(A;;FA;;;SY)(A;;FA;;;BA)")).expect("passes");
     }
 
     #[test]
@@ -208,5 +232,25 @@ mod tests {
     fn a_missing_access_list_is_refused() {
         let message = refusal("O:SY");
         assert!(message.contains("has no access list"), "{message}");
+    }
+
+    #[test]
+    fn a_file_owned_by_another_account_with_its_own_entry_is_refused() {
+        let message = refusal(&format!("O:{OTHER}D:(A;;FA;;;{OTHER})"));
+        assert!(
+            message.contains(&format!("is owned by {OTHER}")),
+            "{message}"
+        );
+        assert!(message.contains("setowner"), "{message}");
+    }
+
+    #[test]
+    fn a_file_owned_by_this_user_passes() {
+        result(&format!("O:{ME}D:P(A;;FA;;;{ME})")).expect("passes");
+    }
+
+    #[test]
+    fn a_file_owned_by_administrators_passes() {
+        result("O:BAD:P(A;;FA;;;BA)").expect("passes");
     }
 }

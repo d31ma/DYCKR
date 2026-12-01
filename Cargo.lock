@@ -417,6 +417,7 @@ dependencies = [
  "base64 0.22.1",
  "dyckr",
  "getrandom 0.4.3",
+ "rustix",
  "serde",
  "serde_json",
  "tachyon-contracts",

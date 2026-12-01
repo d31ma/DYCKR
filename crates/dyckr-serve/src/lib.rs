@@ -29,3 +29,5 @@ mod test_folder;
 pub mod topic_paths;
 #[cfg(windows)]
 pub mod windows_access_list;
+#[cfg(windows)]
+pub mod windows_user_sid;
