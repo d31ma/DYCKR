@@ -221,6 +221,13 @@ mod tests {
 
     const USERS: &str = "S-1-5-32-545";
     const ADMINISTRATORS_OWNER: &str = "O:BA";
+    const ADMINISTRATORS: &str = "BA";
+    const OWNER_TAG: &str = "O:";
+    const GROUP_TAG: &str = "G:";
+    const LIST_TAG: &str = "D:";
+    const SAMPLE_USER: &str = "S-1-5-21-1-2-3-1000";
+    const EXPECT_ELEVATED: &str = "DYCKR_TEST_EXPECT_ELEVATED";
+    const EXPECTED: &str = "1";
 
     fn descriptor_text(handle: &File) -> String {
         let descriptor = wrappers::GetSecurityInfo(
@@ -239,6 +246,42 @@ mod tests {
     fn folder_text(path: &Path) -> String {
         let folder = WindowsOwnerOnly::open_for_security(path).expect("open folder");
         descriptor_text(&folder)
+    }
+
+    fn owner_of(text: &str) -> &str {
+        let rest = text
+            .strip_prefix(OWNER_TAG)
+            .expect("descriptor text starts with the owner");
+        let end = [GROUP_TAG, LIST_TAG]
+            .iter()
+            .filter_map(|tag| rest.find(tag))
+            .min()
+            .unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    fn run_when_owned_by_administrators(text: &str, body: impl FnOnce()) {
+        let owner = owner_of(text);
+        if owner == ADMINISTRATORS {
+            body();
+            return;
+        }
+        let me = WindowsAccountId::current().expect("account id");
+        assert_eq!(
+            owner, me,
+            "new items here are owned by neither Administrators nor this user: {text}"
+        );
+        assert!(
+            !elevation_expected(),
+            "{EXPECT_ELEVATED} is set, but new items here are owned by this user, not Administrators: {text}"
+        );
+        eprintln!(
+            "skipped: needs the elevated token; new items here are owned by this user ({me}), not Administrators"
+        );
+    }
+
+    fn elevation_expected() -> bool {
+        std::env::var(EXPECT_ELEVATED).is_ok_and(|value| value == EXPECTED)
     }
 
     fn only_entry_is_for_me(text: &str, inherit: &str) {
@@ -355,14 +398,38 @@ mod tests {
     }
 
     #[test]
+    fn the_owner_is_read_before_the_group() {
+        assert_eq!(
+            owner_of(&format!(
+                "O:{SAMPLE_USER}G:S-1-5-21-1-2-3-513D:(A;;FA;;;SY)"
+            )),
+            SAMPLE_USER
+        );
+    }
+
+    #[test]
+    fn the_owner_is_read_before_the_access_list() {
+        assert_eq!(
+            owner_of(&format!("O:{SAMPLE_USER}D:P(A;;FA;;;SY)")),
+            SAMPLE_USER
+        );
+    }
+
+    #[test]
+    fn the_administrators_owner_is_read_as_its_short_name() {
+        assert_eq!(owner_of("O:BAG:SYD:(A;;FA;;;BA)"), ADMINISTRATORS);
+    }
+
+    #[test]
     #[ignore = "needs the elevated token, where new folders are owned by Administrators"]
     fn a_folder_owned_by_administrators_is_given_to_this_user() {
         let base = TestFolder::new("owner-elevated-folder").expect("base");
         let path = base.path().join("run");
         std::fs::create_dir(&path).expect("folder");
-        assert!(folder_text(&path).starts_with(ADMINISTRATORS_OWNER));
-        WindowsOwnerOnly::make_folder(&path).expect("folder");
-        only_entry_is_for_me(&folder_text(&path), "OICI");
+        run_when_owned_by_administrators(&folder_text(&path), || {
+            WindowsOwnerOnly::make_folder(&path).expect("folder");
+            only_entry_is_for_me(&folder_text(&path), "OICI");
+        });
     }
 
     #[test]
@@ -372,10 +439,11 @@ mod tests {
         let path = base.path().join("backend.key");
         std::fs::write(&path, "text").expect("write");
         let file = File::open(&path).expect("open");
-        assert!(descriptor_text(&file).starts_with(ADMINISTRATORS_OWNER));
-        let error = WindowsAccessList::require_owner_only(&path, &file).expect_err("refused");
-        let me = WindowsAccountId::current().expect("account id");
-        assert!(error.to_string().contains(&me), "{error}");
+        run_when_owned_by_administrators(&descriptor_text(&file), || {
+            let error = WindowsAccessList::require_owner_only(&path, &file).expect_err("refused");
+            let me = WindowsAccountId::current().expect("account id");
+            assert!(error.to_string().contains(&me), "{error}");
+        });
     }
 
     #[test]
