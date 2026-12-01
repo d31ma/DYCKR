@@ -8,6 +8,7 @@ pub struct ProductExit {
 
 impl ProductExit {
     const FAILURE: u8 = 1;
+    #[cfg(unix)]
     const SIGNAL_BASE: u8 = 128;
     const INTERRUPT_CODE: u8 = 130;
     const TERMINATE_CODE: u8 = 143;
