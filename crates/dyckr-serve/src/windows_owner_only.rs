@@ -37,16 +37,29 @@ impl WindowsOwnerOnly {
     pub fn make_folder(path: &Path) -> io::Result<()> {
         let parent = Self::parent_of(path)?;
         let top = Self::parent_of(parent)?;
+        Self::require_private_parent(Self::parent_of(top)?)?;
         Self::ensure_private_parent(top)?;
         Self::ensure_private_parent(parent)?;
         Self::create_folder(path)?;
         let mut folder = Self::open_folder(path, Self::FOLDER_ACCESS)?;
-        Self::refuse_reparse_point(path, &folder)?;
+        Self::require_plain_folder(path, &folder)?;
         Self::lock(path, &mut folder, Self::FOLDER_INHERIT)?;
         WindowsAccessList::require_owner_only(path, &folder)
     }
 
+    pub fn require_private_folder(path: &Path) -> io::Result<()> {
+        let parent = Self::parent_of(path)?;
+        let top = Self::parent_of(parent)?;
+        Self::require_private_parent(Self::parent_of(top)?)?;
+        Self::require_private_parent(top)?;
+        Self::require_private_parent(parent)?;
+        let folder = Self::open_folder(path, Self::PARENT_ACCESS)?;
+        Self::require_plain_folder(path, &folder)?;
+        WindowsAccessList::require_owner_only(path, &folder)
+    }
+
     pub fn create_file(path: &Path) -> io::Result<File> {
+        Self::require_private_folder(Self::parent_of(path)?)?;
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -82,8 +95,26 @@ impl WindowsOwnerOnly {
 
     fn require_private_parent(path: &Path) -> io::Result<()> {
         let folder = Self::open_folder(path, Self::PARENT_ACCESS)?;
-        Self::refuse_reparse_point(path, &folder)?;
+        Self::require_plain_folder(path, &folder)?;
         WindowsAccessList::require_private_parent(path, &folder)
+    }
+
+    fn require_plain_folder(path: &Path, handle: &File) -> io::Result<()> {
+        Self::refuse_reparse_point(path, handle)?;
+        Self::refuse_non_folder(path, handle)
+    }
+
+    fn refuse_non_folder(path: &Path, handle: &File) -> io::Result<()> {
+        if handle.metadata()?.is_dir() {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not a folder, so yckr cannot keep its files there; remove it and run again",
+                path.display()
+            ),
+        ))
     }
 
     fn create_folder(path: &Path) -> io::Result<()> {
@@ -245,7 +276,9 @@ mod tests {
     #[test]
     fn an_existing_file_is_never_reused() {
         let base = TestFolder::new("owner-existing").expect("base");
-        let path = base.path().join("record.tmp");
+        let folder_path = base.path().join("run");
+        WindowsOwnerOnly::make_folder(&folder_path).expect("folder");
+        let path = folder_path.join("record.tmp");
         std::fs::write(&path, "old").expect("write");
         let error = WindowsOwnerOnly::create_file(&path).expect_err("refused");
         assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
@@ -336,5 +369,42 @@ mod tests {
         let error = WindowsOwnerOnly::make_folder(&path).expect_err("refused");
         assert!(error.to_string().contains("reparse point"), "{error}");
         assert!(!target.join("run").exists());
+    }
+
+    #[test]
+    fn a_folder_above_yckr_that_other_users_can_write_in_is_refused() {
+        let base = TestFolder::new("owner-above").expect("base");
+        grant(base.path(), "(OI)(CI)(W)");
+        let path = base.path().join("yckr").join("run").join("key");
+        let error = WindowsOwnerOnly::make_folder(&path).expect_err("refused");
+        assert!(error.to_string().contains(USERS), "{error}");
+        assert!(!base.path().join("yckr").exists());
+    }
+
+    #[test]
+    fn a_file_where_the_folder_should_be_is_refused() {
+        let base = TestFolder::new("owner-not-folder").expect("base");
+        std::fs::create_dir(base.path().join("run")).expect("run");
+        let path = base.path().join("run").join("key");
+        std::fs::write(&path, "not a folder").expect("file");
+        let error = WindowsOwnerOnly::make_folder(&path).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("is not a folder"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "not a folder"
+        );
+    }
+
+    #[test]
+    fn no_file_is_made_in_a_folder_that_other_users_can_read() {
+        let base = TestFolder::new("owner-file-chain").expect("base");
+        let folder_path = base.path().join("run");
+        WindowsOwnerOnly::make_folder(&folder_path).expect("folder");
+        grant(&folder_path, "(R)");
+        let path = folder_path.join("record.tmp");
+        let error = WindowsOwnerOnly::create_file(&path).expect_err("refused");
+        assert!(error.to_string().contains(USERS), "{error}");
+        assert!(!path.exists());
     }
 }
