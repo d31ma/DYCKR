@@ -71,10 +71,10 @@ impl ProductProcess {
         written: io::Result<()>,
     ) -> Result<Started, String> {
         match written {
-            Ok(()) => Ok(Started::Running(Self {
+            Ok(()) => Ok(Started::Running(Box::new(Self {
                 child,
                 stdin: Some(sink),
-            })),
+            }))),
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                 Self::token_refused(child).await
             }

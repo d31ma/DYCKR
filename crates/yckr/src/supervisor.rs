@@ -158,7 +158,7 @@ impl Supervisor {
             Err(message) => return RunEnd::FailedStart(message),
         };
         let mut process = match ProductProcess::start(child, sink, &token).await {
-            Ok(Started::Running(process)) => process,
+            Ok(Started::Running(process)) => *process,
             Ok(Started::ExitedEarly(exit)) => return Self::exited(exit, false, started),
             Err(message) => return RunEnd::FailedStart(message),
         };
