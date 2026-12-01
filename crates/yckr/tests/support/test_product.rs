@@ -9,6 +9,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+#[path = "engine_script.rs"]
+mod engine_script;
+
+use engine_script::EngineScript;
+
 struct TestProduct {
     name: String,
     mode: String,
@@ -19,6 +24,10 @@ struct TestProduct {
 impl TestProduct {
     const WRONG_TOKEN: &'static str = "fixture_token_that_is_wrong_000000000000000";
     const DEFAULT_PORT: &'static str = "41234";
+    const UNTIL_RELEASE: &'static str = "-until-release";
+    const RELEASE_POLL: Duration = Duration::from_millis(50);
+    const RELEASE_BOUND: Duration = Duration::from_secs(60);
+    const RELEASE_TIMED_OUT: i32 = 98;
 
     fn from_environment() -> Self {
         let name = Self::own_name();
@@ -38,7 +47,7 @@ impl TestProduct {
             .next()
             .and_then(|path| {
                 PathBuf::from(path)
-                    .file_name()
+                    .file_stem()
                     .map(|name| name.to_string_lossy().into_owned())
             })
             .filter(|name| name == "kwyckr" || name == "kyckr")
@@ -203,12 +212,21 @@ impl TestProduct {
     }
 
     fn follow_mode(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
-        match self.mode.as_str() {
+        if self.mode.ends_with(Self::UNTIL_RELEASE) {
+            self.stop_when_released(stream);
+        }
+        match self.base_mode() {
             "crash" => Self::end_after(Duration::from_millis(300), 3),
             "finish" => Self::end_after(Duration::from_millis(300), 0),
             "fail-after-ready" => Self::end_after(Duration::from_millis(300), 9),
             _ => self.serve(stream, reader),
         }
+    }
+
+    fn base_mode(&self) -> &str {
+        self.mode
+            .strip_suffix(Self::UNTIL_RELEASE)
+            .unwrap_or(&self.mode)
     }
 
     fn end_after(wait: Duration, code: i32) {
@@ -234,7 +252,7 @@ impl TestProduct {
     }
 
     fn answer_status(&self, stream: &mut TcpStream, message: &Value) {
-        if self.mode == "silent" {
+        if self.base_mode() == "silent" {
             return;
         }
         let request_id = message["request_id"].as_str().unwrap_or_default();
@@ -247,8 +265,45 @@ impl TestProduct {
         self.record(&format!("stopped-{}", self.name), "");
         exit(0);
     }
+
+    fn stop_when_released(&self, stream: &TcpStream) {
+        let product = Self {
+            name: self.name.clone(),
+            mode: self.mode.clone(),
+            sandbox: self.sandbox.clone(),
+            arguments: self.arguments.clone(),
+        };
+        let Ok(mut events) = stream.try_clone() else {
+            exit(7);
+        };
+        thread::spawn(move || {
+            let release = product.sandbox.join("release");
+            let begun = std::time::Instant::now();
+            while begun.elapsed() < Self::RELEASE_BOUND {
+                if release.exists() {
+                    product.stop(&mut events);
+                }
+                thread::sleep(Self::RELEASE_POLL);
+            }
+            exit(Self::RELEASE_TIMED_OUT);
+        });
+    }
+}
+
+fn run_engine_script() {
+    let Some(script) = env::current_exe()
+        .ok()
+        .and_then(|program| EngineScript::beside(&program))
+    else {
+        return;
+    };
+    let text = fs::read_to_string(script).unwrap_or_default();
+    let sandbox = PathBuf::from(env::var("SANDBOX").unwrap_or_default());
+    let engine = EngineScript::new(sandbox, env::args().skip(1).collect());
+    exit(engine.run(&text));
 }
 
 fn main() {
+    run_engine_script();
     TestProduct::from_environment().run();
 }

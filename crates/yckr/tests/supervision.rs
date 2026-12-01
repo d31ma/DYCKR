@@ -1,4 +1,4 @@
-#![cfg(all(unix, feature = "test-product"))]
+#![cfg(feature = "test-product")]
 
 #[path = "support/engine_cache.rs"]
 mod engine_cache;
@@ -20,8 +20,8 @@ impl Sandbox {
 
     fn new(name: &str) -> Self {
         let root = EngineCache::project_root(&format!("supervision-{name}"));
-        EngineCache::install(&root, "kw", "kwyckr");
-        EngineCache::install(&root, "k", "kyckr");
+        EngineCache::install_version(&root, "kw", "kwyckr", EngineCache::VERSION, None);
+        EngineCache::install_version(&root, "k", "kyckr", EngineCache::VERSION, None);
         Self { root }
     }
 
@@ -110,13 +110,36 @@ impl Sandbox {
         false
     }
 
+    #[cfg(unix)]
     fn stop(child: Child) -> Output {
-        let status = Command::new("kill")
+        let status = Command::new("/bin/kill")
             .args(["-TERM", &child.id().to_string()])
             .status()
             .expect("send TERM");
         assert!(status.success());
         child.wait_with_output().expect("wait for yckr")
+    }
+
+    fn release(&self, child: Child) -> Output {
+        fs::write(self.file("release"), "").expect("write the release file");
+        Self::finish(child, Self::WAIT)
+    }
+
+    fn finish(mut child: Child, bound: Duration) -> Output {
+        let begun = Instant::now();
+        while begun.elapsed() < bound {
+            if child.try_wait().expect("check yckr").is_some() {
+                return child.wait_with_output().expect("read yckr's output");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let output = child.wait_with_output().expect("read yckr's output");
+        panic!(
+            "yckr did not end within {} s: {}",
+            bound.as_secs(),
+            text(&output.stderr)
+        );
     }
 }
 
@@ -131,7 +154,28 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn a_supervised_product_prints_its_link_line_and_stops_within_one_grace() {
+fn a_supervised_product_prints_its_link_line() {
+    let sandbox = Sandbox::new("link");
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    std::thread::sleep(Duration::from_millis(300));
+    let output = sandbox.release(child);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{message}");
+    assert!(
+        message.contains("yckr: running kwyckr 0.0.0-test (sha256 "),
+        "{message}"
+    );
+    assert!(
+        message.contains("yckr: kwyckr 0.0.0-test (abc1234) ready at 127.0.0.1:41234"),
+        "{message}"
+    );
+    assert!(sandbox.file("stopped").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_a_supervised_product_within_one_grace() {
     let sandbox = Sandbox::new("link");
     let child = sandbox.start("kw", "kwyckr", "serve", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
@@ -153,9 +197,9 @@ fn a_supervised_product_prints_its_link_line_and_stops_within_one_grace() {
 #[test]
 fn the_launcher_welcomes_a_product_with_the_right_token() {
     let sandbox = Sandbox::new("welcome");
-    let child = sandbox.start("kw", "kwyckr", "serve", &[]);
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
-    let _ = Sandbox::stop(child);
+    let _ = sandbox.release(child);
     assert!(
         sandbox.text("answer").contains("\"kind\":\"ready\""),
         "{}",
@@ -166,10 +210,10 @@ fn the_launcher_welcomes_a_product_with_the_right_token() {
 #[test]
 fn quiet_hides_the_routine_lines() {
     let sandbox = Sandbox::new("quiet");
-    let child = sandbox.start("kw", "kwyckr", "serve", &["--quiet"]);
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &["--quiet"]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
     std::thread::sleep(Duration::from_millis(300));
-    let output = Sandbox::stop(child);
+    let output = sandbox.release(child);
     let message = text(&output.stderr);
     assert!(!message.contains("ready at"), "{message}");
     assert!(!message.contains("yckr: running"), "{message}");
@@ -178,11 +222,11 @@ fn quiet_hides_the_routine_lines() {
 
 #[test]
 fn a_silent_product_is_reported_once() {
-    let sandbox = Sandbox::new("silent");
-    let child = sandbox.start("kw", "kwyckr", "silent", &[]);
+    let sandbox = Sandbox::new("silent-until-release");
+    let child = sandbox.start("kw", "kwyckr", "silent-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
     std::thread::sleep(Duration::from_millis(7_500));
-    let output = Sandbox::stop(child);
+    let output = sandbox.release(child);
     let message = text(&output.stderr);
     assert_eq!(
         message
@@ -198,7 +242,7 @@ fn a_crashed_backend_restarts_on_the_same_port_after_the_printed_wait() {
     let sandbox = Sandbox::new("restart");
     let child = sandbox.start("k", "kyckr", "crash", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.text("runs").lines().count() >= 2));
-    let output = Sandbox::stop(child);
+    let output = Sandbox::finish(child, Duration::from_secs(40));
     let message = text(&output.stderr);
     let runs = sandbox.text("runs");
     let second = runs.lines().nth(1).unwrap_or_default();
@@ -237,9 +281,9 @@ fn a_wrong_token_gets_bad_token() {
 #[test]
 fn the_token_is_never_on_the_command_line_in_the_environment_or_in_the_output() {
     let sandbox = Sandbox::new("secrecy");
-    let child = sandbox.start("kw", "kwyckr", "serve", &[]);
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
-    let output = Sandbox::stop(child);
+    let output = sandbox.release(child);
     let token = sandbox.text("token-for-test");
     let secrecy = sandbox.text("secrecy");
     assert_eq!(
@@ -253,9 +297,9 @@ fn the_token_is_never_on_the_command_line_in_the_environment_or_in_the_output() 
 #[test]
 fn the_product_gets_the_control_address_and_not_the_launcher_flags() {
     let sandbox = Sandbox::new("arguments");
-    let child = sandbox.start("kw", "kwyckr", "serve", &[]);
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
-    let _ = Sandbox::stop(child);
+    let _ = sandbox.release(child);
     let runs = sandbox.text("runs");
     assert!(runs.starts_with("serve --control 127.0.0.1:"), "{runs}");
     assert!(!runs.contains("--kw"), "{runs}");
@@ -285,12 +329,13 @@ fn a_short_command_still_replaces_the_launcher_after_the_version_line() {
 #[test]
 fn the_engine_lock_does_not_stop_a_second_launcher_of_the_same_version() {
     let sandbox = Sandbox::new("two");
-    let first = sandbox.start("kw", "kwyckr", "serve", &[]);
+    let first = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
-    let second = sandbox.start("kw", "kwyckr", "serve", &[]);
+    let second = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.text("ready").lines().count() >= 2));
-    let first_output = Sandbox::stop(first);
-    let second_output = Sandbox::stop(second);
+    fs::write(sandbox.file("release"), "").expect("write the release file");
+    let first_output = Sandbox::finish(first, Sandbox::WAIT);
+    let second_output = Sandbox::finish(second, Sandbox::WAIT);
     assert_eq!(first_output.status.code(), Some(0));
     assert_eq!(second_output.status.code(), Some(0));
 }
@@ -299,11 +344,15 @@ fn the_engine_lock_does_not_stop_a_second_launcher_of_the_same_version() {
 fn the_combined_form_starts_the_backend_first_and_the_frontend_after_it_is_ready() {
     let sandbox = Sandbox::new("combined");
     let child = sandbox
-        .combined("serve", &["."], &[])
+        .combined(
+            "serve",
+            &["."],
+            &[("YCKR_TEST_MODE_KWYCKR", "serve-until-release")],
+        )
         .spawn()
         .expect("start yckr");
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready-kwyckr").exists()));
-    let output = Sandbox::stop(child);
+    let output = sandbox.release(child);
     let order: Vec<String> = sandbox.text("order").lines().map(String::from).collect();
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
@@ -319,11 +368,15 @@ fn the_combined_form_starts_the_backend_first_and_the_frontend_after_it_is_ready
 fn the_combined_backend_gets_serve_and_the_root_only() {
     let sandbox = Sandbox::new("combined-arguments");
     let child = sandbox
-        .combined("dev", &["./shop", "--open"], &[])
+        .combined(
+            "dev",
+            &["./shop", "--open"],
+            &[("YCKR_TEST_MODE_KWYCKR", "serve-until-release")],
+        )
         .spawn()
         .expect("start yckr");
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready-kwyckr").exists()));
-    let _ = Sandbox::stop(child);
+    let _ = sandbox.release(child);
     let runs = sandbox.text("runs");
     let backend = runs.lines().next().unwrap_or_default();
     let frontend = runs.lines().nth(1).unwrap_or_default();
