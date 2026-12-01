@@ -70,7 +70,12 @@ impl BackendRecord {
     }
 
     pub fn remove(folder: &RendezvousFolder) -> io::Result<()> {
-        Self::ignore_missing(std::fs::remove_file(folder.record_path()))
+        Self::remove_checked(folder).or_else(Self::missing_is_fine)
+    }
+
+    fn remove_checked(folder: &RendezvousFolder) -> io::Result<()> {
+        PrivateFile::require_private_folder(folder.path())?;
+        std::fs::remove_file(folder.record_path())
     }
 
     fn temporary_name() -> io::Result<String> {
@@ -152,11 +157,11 @@ impl BackendRecord {
         Err(error)
     }
 
-    fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
-        match result {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            other => other,
+    fn missing_is_fine(error: io::Error) -> io::Result<()> {
+        if error.kind() == io::ErrorKind::NotFound {
+            return Ok(());
         }
+        Err(error)
     }
 
     fn now_ms() -> u64 {
@@ -346,6 +351,45 @@ mod tests {
         assert!(!stale.exists());
         assert!(notes.exists());
         assert!(named_folder.is_dir());
+        assert!(folder.record_path().exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_record_is_not_removed_from_a_folder_that_other_users_can_read() {
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        let output = std::process::Command::new("icacls")
+            .arg(folder.path())
+            .args(["/grant", "*S-1-5-32-545:(R)"])
+            .output()
+            .expect("icacls");
+        assert!(output.status.success(), "icacls: {output:?}");
+        let error = BackendRecord::remove(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(folder.record_path().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_is_not_removed_from_a_folder_that_other_users_can_read() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let secret = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &secret)
+            .write(&folder)
+            .expect("write");
+        std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755))
+            .expect("mode");
+        let error = BackendRecord::remove(&folder).expect_err("refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(folder.record_path().exists());
     }
 }

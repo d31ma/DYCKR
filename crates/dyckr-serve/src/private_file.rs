@@ -50,6 +50,17 @@ impl PrivateFile {
         WindowsOwnerOnly::make_folder(path)
     }
 
+    #[cfg(unix)]
+    pub fn require_private_folder(path: &Path) -> io::Result<()> {
+        let metadata = fs::symlink_metadata(path)?;
+        Self::require_owner_only(path, &metadata)
+    }
+
+    #[cfg(windows)]
+    pub fn require_private_folder(path: &Path) -> io::Result<()> {
+        WindowsOwnerOnly::require_private_folder(path)
+    }
+
     fn filled_or_removed(path: &Path, file: File, bytes: &[u8]) -> io::Result<()> {
         Self::fill(file, bytes).map_err(|error| FailedWrite::cleaned(path, error))
     }
