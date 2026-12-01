@@ -392,4 +392,42 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(folder.record_path().exists());
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_record_replaces_the_old_one_and_keeps_its_own_owner_only_list() {
+        use crate::windows_account_id::WindowsAccountId;
+        use crate::windows_owner_only::WindowsOwnerOnly;
+        use windows_permissions::constants::{SeObjectType, SecurityInformation};
+        use windows_permissions::wrappers;
+        let base = TestFolder::new("base").expect("base");
+        let project = TestFolder::new("project").expect("project");
+        let folder = folder(&base, &project);
+        let first = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:1"), &first)
+            .write(&folder)
+            .expect("first write");
+        let second = BackendSecret::fresh().expect("secret");
+        BackendRecord::new(&kyckr(), String::from("127.0.0.1:2"), &second)
+            .write(&folder)
+            .expect("second write");
+        let read = BackendRecord::read(&folder).expect("read").expect("record");
+        assert_eq!(read.secret().text(), second.text());
+        let handle = WindowsOwnerOnly::open_for_security(&folder.record_path()).expect("open");
+        let descriptor = wrappers::GetSecurityInfo(
+            &handle,
+            SeObjectType::SE_FILE_OBJECT,
+            SecurityInformation::Owner | SecurityInformation::Dacl,
+        )
+        .expect("descriptor");
+        let text = descriptor
+            .as_sddl()
+            .expect("text")
+            .to_string_lossy()
+            .into_owned();
+        let me = WindowsAccountId::current().expect("account id");
+        assert!(text.starts_with(&format!("O:{me}D:P")), "{text}");
+        assert_eq!(text.matches('(').count(), 1, "{text}");
+        assert!(text.ends_with(&format!("(A;;FA;;;{me})")), "{text}");
+    }
 }
