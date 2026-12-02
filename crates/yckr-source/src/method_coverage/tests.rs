@@ -326,6 +326,238 @@ fn an_unwritable_record_refuses_invalidation() {
     assert_eq!(failure.diagnostics()[0].code.to_string(), "YC2024");
 }
 
+fn realm_record(realm: &str, passed: bool) -> RecordedCalls {
+    let mut recorded = calls(
+        realm,
+        "CatalogServiceTest.testTotals",
+        &["CatalogService.total"],
+    );
+    recorded.set_realm_successful(realm, passed);
+    recorded
+}
+
+fn project_with_both_realms() -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("project");
+    write(
+        root.path(),
+        "client/services/CatalogService.ts",
+        CATALOG_SERVICE,
+    );
+    write(
+        root.path(),
+        "server/services/CatalogService.js",
+        CATALOG_SERVICE,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    root
+}
+
+fn coverage_folder_names(root: &Path) -> Vec<String> {
+    let folder = RecordedCalls::path(root)
+        .parent()
+        .expect("coverage folder")
+        .to_path_buf();
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .expect("coverage folder")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_client_write_then_a_server_write_keeps_both_realms_and_is_current() {
+    let root = project_with_both_realms();
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    realm_record("server", true)
+        .write_realm(root.path(), "server")
+        .expect("server write");
+    let current = RecordedCalls::read_current(root.path()).expect("current record");
+    assert_eq!(
+        current.first_case("client", "CatalogService.total"),
+        Some("CatalogServiceTest.testTotals")
+    );
+    assert_eq!(
+        current.first_case("server", "CatalogService.total"),
+        Some("CatalogServiceTest.testTotals")
+    );
+    assert_eq!(
+        coverage_folder_names(root.path()),
+        vec!["calls.json", "calls.lock"]
+    );
+}
+
+#[test]
+fn a_realm_write_waits_for_the_lock_and_then_keeps_the_other_realms_newer_result() {
+    let root = project_with_both_realms();
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    let holder = std::fs::File::open(RecordedCalls::lock_path(root.path())).expect("lock file");
+    holder.lock().expect("hold the lock");
+    let project = root.path().to_path_buf();
+    let (done_sender, done) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let written = realm_record("server", true).write_realm(&project, "server");
+        done_sender.send(written.is_ok()).expect("report");
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        done.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty),
+        "the server write did not wait for the lock"
+    );
+    let failed_client = serde_json::to_string(&realm_record("client", false)).expect("json");
+    std::fs::write(RecordedCalls::path(root.path()), failed_client).expect("client result");
+    holder.unlock().expect("release the lock");
+    assert_eq!(
+        done.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(true)
+    );
+    server.join().expect("server thread");
+    let recorded = RecordedCalls::read(root.path()).expect("record");
+    assert!(!recorded.realm_successful("client"));
+    assert!(recorded.realm_successful("server"));
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
+#[test]
+fn a_failed_server_realm_keeps_the_record_from_being_current() {
+    let root = project_with_both_realms();
+    realm_record("server", false)
+        .write_realm(root.path(), "server")
+        .expect("server write");
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    let recorded = RecordedCalls::read(root.path()).expect("record");
+    assert!(!recorded.realm_successful("server"));
+    assert!(recorded.realm_successful("client"));
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
+#[test]
+fn a_role_file_changed_after_the_last_realm_write_is_not_current() {
+    let root = project_with_both_realms();
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    realm_record("server", true)
+        .write_realm(root.path(), "server")
+        .expect("server write");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(
+        root.path(),
+        "client/services/CatalogService.ts",
+        CATALOG_SERVICE,
+    );
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
+#[test]
+fn a_project_with_server_role_files_needs_a_server_realm() {
+    let root = project_with_both_realms();
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    assert!(RecordedCalls::read(root.path()).is_some());
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
+#[test]
+fn a_project_with_server_test_units_only_needs_a_server_realm() {
+    let root = tempfile::tempdir().expect("project");
+    write(
+        root.path(),
+        "server/tests/CatalogServiceTest.js",
+        CATALOG_UNIT,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
+#[test]
+fn a_client_only_project_with_a_client_realm_is_current() {
+    let root = tempfile::tempdir().expect("project");
+    write(
+        root.path(),
+        "client/services/CatalogService.ts",
+        CATALOG_SERVICE,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let recorded = realm_record("client", true);
+    recorded
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    assert!(RecordedCalls::read_current(root.path()).is_some());
+}
+
+#[test]
+fn invalidating_one_realm_keeps_the_other_realm() {
+    let root = project_with_both_realms();
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    realm_record("server", true)
+        .write_realm(root.path(), "server")
+        .expect("server write");
+    RecordedCalls::invalidate_realm(root.path(), "client").expect("invalidate client");
+    let recorded = RecordedCalls::read(root.path()).expect("record");
+    assert!(!recorded.realm_successful("client"));
+    assert!(recorded.realm_successful("server"));
+    assert_eq!(
+        recorded.first_case("server", "CatalogService.total"),
+        Some("CatalogServiceTest.testTotals")
+    );
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    assert!(RecordedCalls::read_current(root.path()).is_some());
+}
+
+#[test]
+fn a_one_flag_record_reads_and_is_current_as_before() {
+    let root = project_with_both_realms();
+    write(
+        root.path(),
+        ".tachyon/coverage/calls.json",
+        r#"{"realms":{"server":{"CatalogService.total":"CatalogServiceTest.testTotals"}},"languages":{},"successful":true}"#,
+    );
+    let recorded = RecordedCalls::read(root.path()).expect("one-flag record");
+    assert!(recorded.realm_successful("server"));
+    assert!(RecordedCalls::read_current(root.path()).is_some());
+    realm_record("client", true)
+        .write_realm(root.path(), "client")
+        .expect("client write");
+    let merged = RecordedCalls::read_current(root.path()).expect("merged record");
+    assert!(merged.realm_successful("server"));
+    assert!(merged.realm_successful("client"));
+}
+
+#[test]
+fn a_one_flag_failed_record_is_not_current() {
+    let root = tempfile::tempdir().expect("project");
+    write(
+        root.path(),
+        ".tachyon/coverage/calls.json",
+        r#"{"realms":{"server":{}},"languages":{},"successful":false}"#,
+    );
+    assert!(RecordedCalls::read(root.path()).is_some());
+    assert_eq!(RecordedCalls::read_current(root.path()), None);
+}
+
 fn hooked(relative: &str, source: &str) -> String {
     CallHooks::insert(Path::new(relative), source).expect("hooks")
 }

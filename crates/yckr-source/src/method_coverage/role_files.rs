@@ -29,10 +29,23 @@ impl RoleFiles {
             .max()
     }
 
+    pub fn realms_in_use(project: &Path) -> Vec<&'static str> {
+        let paths = Self::paths(project);
+        Self::REALMS
+            .into_iter()
+            .filter(|realm| Self::in_use(project, &paths, realm))
+            .collect()
+    }
+
     pub fn contains(relative: &Path) -> bool {
         Self::folders()
             .iter()
             .any(|folder| relative.starts_with(folder))
+    }
+
+    fn in_use(project: &Path, paths: &[PathBuf], realm: &str) -> bool {
+        let has_role_files = paths.iter().any(|path| path.starts_with(realm));
+        has_role_files || !super::test_units::units(project, realm).is_empty()
     }
 
     fn read(project: &Path, relative: PathBuf) -> Option<(PathBuf, String)> {
