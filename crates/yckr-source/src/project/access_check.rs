@@ -149,7 +149,7 @@ impl AccessCheck {
     }
 
     fn refuse_public_identity(&mut self, route: &Route, path: &str) {
-        let public = route.access == RouteAccess::Public;
+        let public = route.access.is_public();
         if !public || !Self::takes_identity(route) {
             return;
         }

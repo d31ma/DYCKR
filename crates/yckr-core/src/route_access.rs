@@ -19,6 +19,11 @@ impl RouteAccess {
     }
 
     #[must_use]
+    pub fn is_public(&self) -> bool {
+        *self == Self::Public
+    }
+
+    #[must_use]
     pub fn needs_identity(&self) -> bool {
         self.asks_for_identity()
     }
@@ -44,5 +49,30 @@ impl RouteAccess {
             Self::Allow(roles) => roles,
             _ => &[],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RouteAccess;
+
+    #[test]
+    fn a_public_route_is_public() {
+        assert!(RouteAccess::Public.is_public());
+    }
+
+    #[test]
+    fn a_route_without_access_is_not_public() {
+        assert!(!RouteAccess::Missing.is_public());
+    }
+
+    #[test]
+    fn a_signed_in_route_is_not_public() {
+        assert!(!RouteAccess::SignedIn.is_public());
+    }
+
+    #[test]
+    fn a_route_for_named_roles_is_not_public() {
+        assert!(!RouteAccess::Allow(vec!["admin".to_owned()]).is_public());
     }
 }
