@@ -173,6 +173,7 @@ async fn run_owned(
 
 fn spawn_group(command: &mut Command) -> Result<AsyncGroupChild, ToolError> {
     command
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -425,5 +426,49 @@ mod tests {
             0,
             "sync supervisor thread survived return"
         );
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    #![allow(clippy::expect_used)]
+    use super::{ToolError, ToolOutput, run, run_sync};
+    use std::io::PipeWriter;
+    use std::time::{Duration, Instant};
+
+    const DEADLINE: Duration = Duration::from_secs(10);
+    const AT_ONCE: Duration = Duration::from_secs(5);
+    const OUTPUT_LIMIT: usize = 1_024;
+    const CHILD: &str = "sort";
+
+    fn open_input_command() -> (std::process::Command, PipeWriter) {
+        let (open_input, input_writer) = std::io::pipe().expect("input pipe");
+        let mut command = std::process::Command::new(CHILD);
+        command.stdin(open_input);
+        (command, input_writer)
+    }
+
+    fn assert_ended_at_once(result: Result<ToolOutput, ToolError>, started: Instant) {
+        let output = result.expect("the child ends without waiting for input");
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(started.elapsed() < AT_ONCE);
+    }
+
+    #[tokio::test]
+    async fn a_child_gets_end_of_input_at_once_through_run() {
+        let (command, _input_writer) = open_input_command();
+        let mut command = tokio::process::Command::from(command);
+        let started = Instant::now();
+        let result = run(&mut command, DEADLINE, OUTPUT_LIMIT).await;
+        assert_ended_at_once(result, started);
+    }
+
+    #[test]
+    fn a_child_gets_end_of_input_at_once_through_run_sync() {
+        let (mut command, _input_writer) = open_input_command();
+        let started = Instant::now();
+        let result = run_sync(&mut command, DEADLINE, OUTPUT_LIMIT);
+        assert_ended_at_once(result, started);
     }
 }
