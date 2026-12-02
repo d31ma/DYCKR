@@ -15,6 +15,7 @@ use crate::product_process::{LinkSink, LinkSource};
 pub struct ControlConnection {
     reader: Option<BufReader<LinkSource>>,
     writer: LinkSink,
+    pending: Vec<u8>,
 }
 
 enum HelloCheck {
@@ -37,6 +38,7 @@ impl ControlConnection {
         let mut connection = Self {
             reader: Some(BufReader::new(reader)),
             writer,
+            pending: Vec::new(),
         };
         let line = tokio::time::timeout_at(until, connection.read_line())
             .await
@@ -196,21 +198,21 @@ impl ControlConnection {
 
     async fn read_line(&mut self) -> Option<Vec<u8>> {
         let reader = self.reader.as_mut()?;
-        let mut bytes = Vec::new();
-        let limit = u64::try_from(Self::READ_LIMIT).unwrap_or(u64::MAX);
+        let room = Self::READ_LIMIT.saturating_sub(self.pending.len());
+        let limit = u64::try_from(room).unwrap_or(u64::MAX);
         let read = reader
             .take(limit)
-            .read_until(b'\n', &mut bytes)
+            .read_until(b'\n', &mut self.pending)
             .await
             .ok()?;
-        Self::non_empty(read, bytes)
+        Self::finished_line(read, &mut self.pending)
     }
 
-    fn non_empty(read: usize, bytes: Vec<u8>) -> Option<Vec<u8>> {
-        if read == 0 {
+    fn finished_line(read: usize, pending: &mut Vec<u8>) -> Option<Vec<u8>> {
+        if read == 0 && pending.is_empty() {
             return None;
         }
-        Some(bytes)
+        Some(std::mem::take(pending))
     }
 
     fn text_of(bytes: &[u8]) -> String {
@@ -247,6 +249,7 @@ mod tests {
 
     impl FakeProduct {
         const PIPE_BYTES: usize = 256 * 1024;
+        const PIECE_BYTES: usize = 4_096;
         const WRONG_TOKEN: &'static str = "fixture_token_that_is_wrong_000000000000000";
 
         fn start() -> (Self, DuplexStream, DuplexStream) {
@@ -441,6 +444,51 @@ mod tests {
         assert!(matches!(
             connection.receive().await,
             ControlMessage::Message(LauncherMessage::Event(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_receive_cancelled_in_the_middle_of_a_line_keeps_what_it_read() {
+        let (mut product, writer, reader) = FakeProduct::start();
+        let token = product.own_token();
+        product.say_line(&FakeProduct::hello(&token, &[1])).await;
+        let mut connection = product
+            .open(writer, reader, Duration::from_secs(5))
+            .await
+            .expect("the link opens");
+        let event = json!({ "protocol_version": 1, "kind": "event", "state": "ready" }).to_string();
+        let (first, second) = event.split_at(event.len() / 2);
+        product.say(first).await;
+        let cancelled = tokio::time::timeout(Duration::from_millis(50), connection.receive()).await;
+        assert!(cancelled.is_err(), "the half line must not end a receive");
+        product.say(&format!("{second}\n")).await;
+        assert!(matches!(
+            connection.receive().await,
+            ControlMessage::Message(LauncherMessage::Event(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_long_line_that_arrives_in_pieces_still_ends_the_link() {
+        let (mut product, writer, reader) = FakeProduct::start();
+        let token = product.own_token();
+        product.say_line(&FakeProduct::hello(&token, &[1])).await;
+        let mut connection = product
+            .open(writer, reader, Duration::from_secs(5))
+            .await
+            .expect("the link opens");
+        let piece = "x".repeat(FakeProduct::PIECE_BYTES);
+        let pieces = LauncherLine::MAX_LINE_BYTES / FakeProduct::PIECE_BYTES;
+        for _ in 0..pieces {
+            product.say(&piece).await;
+            let cancelled =
+                tokio::time::timeout(Duration::from_millis(5), connection.receive()).await;
+            assert!(cancelled.is_err(), "a piece must not end a receive");
+        }
+        product.say("x\n").await;
+        assert!(matches!(
+            connection.receive().await,
+            ControlMessage::Broken(_)
         ));
     }
 
