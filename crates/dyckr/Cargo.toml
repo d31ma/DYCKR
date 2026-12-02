@@ -21,3 +21,6 @@ notify = "8.0.0"
 cap-std = "4.0.2"
 url = "2.5.8"
 tokio = { version = "1.53.1", features = ["rt", "io-util", "process", "sync", "time", "macros"] }
+
+[dev-dependencies]
+html5gum = { version = "0.8.4", default-features = false }

@@ -809,3 +809,369 @@ fn valid_application_id(value: &str) -> bool {
     }
     value.split('.').all(valid_application_id_segment)
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::NativeApplication;
+    use std::fs;
+
+    fn write_manifest(root: &std::path::Path, source: &str, sizes: &str) {
+        let manifest = serde_json::json!({
+            "icons": [{ "src": source, "sizes": sizes }],
+        });
+        write_manifest_document(root, &manifest);
+    }
+
+    fn write_manifest_document(root: &std::path::Path, manifest: &serde_json::Value) {
+        fs::create_dir_all(root.join("client")).expect("client");
+        fs::write(root.join("client/manifest.json"), manifest.to_string()).expect("manifest");
+    }
+
+    fn discovery_error(root: &std::path::Path) -> String {
+        NativeApplication::discover(root)
+            .expect_err("invalid manifest")
+            .to_string()
+    }
+
+    type Attributes = std::collections::BTreeMap<String, String>;
+
+    fn start_tags(html: &str) -> Vec<(String, Attributes)> {
+        let mut tags = Vec::new();
+        for token in html5gum::Tokenizer::new(html) {
+            let html5gum::Token::StartTag(tag) = token.expect("HTML token") else {
+                continue;
+            };
+            let name = String::from_utf8(tag.name.to_vec()).expect("tag name");
+            let mut attributes = Attributes::new();
+            for (attribute_name, value) in tag.attributes {
+                attributes.insert(
+                    String::from_utf8(attribute_name.to_vec()).expect("attribute name"),
+                    String::from_utf8(value.value.to_vec()).expect("attribute value"),
+                );
+            }
+            tags.push((name, attributes));
+        }
+        tags
+    }
+
+    #[test]
+    fn the_manifest_theme_color_becomes_a_literal_theme_color_meta() {
+        for color in [
+            "#0b5fff",
+            "rgb(11 95 255)",
+            "#fff\"><script src=\"/shared/injected.js\"></script><meta name=\"x",
+            "a&copy;<b>'",
+        ] {
+            let root = tempfile::tempdir().expect("project");
+            write_manifest_document(
+                root.path(),
+                &serde_json::json!({ "theme_color": color, "icons": [] }),
+            );
+            let manifest = super::read_manifest(root.path())
+                .expect("manifest")
+                .expect("manifest present");
+            let head = super::manifest_head(&manifest);
+            let tags = start_tags(&head);
+            assert_eq!(tags.len(), 2, "a manifest link and one meta: {head}");
+            let (name, attributes) = &tags[1];
+            assert_eq!(name, "meta", "{head}");
+            assert_eq!(attributes.len(), 2, "no injected meta attributes: {head}");
+            assert_eq!(attributes["name"], "theme-color");
+            assert_eq!(attributes["content"], color);
+        }
+    }
+
+    #[test]
+    fn a_missing_blank_or_non_text_theme_color_writes_no_meta() {
+        for manifest in [
+            serde_json::json!({}),
+            serde_json::json!({ "theme_color": "" }),
+            serde_json::json!({ "theme_color": "   " }),
+            serde_json::json!({ "theme_color": 12 }),
+            serde_json::json!({ "theme_color": null }),
+        ] {
+            let root = tempfile::tempdir().expect("project");
+            write_manifest_document(root.path(), &manifest);
+            let read = super::read_manifest(root.path())
+                .expect("manifest")
+                .expect("manifest present");
+            let head = super::manifest_head(&read);
+            assert!(!head.contains("theme-color"), "{manifest}: {head}");
+        }
+    }
+
+    #[test]
+    fn manifest_icon_attributes_remain_literal_when_parsed_as_html() {
+        for (source, sizes) in [
+            (
+                "/icons/app.png",
+                "16x16\"><script src=\"/shared/injected.js\"></script><link sizes=\"16x16",
+            ),
+            ("/icons/a&copy;.png", "16x16 &copy;"),
+            (
+                "/icons/a\"><script src=\"/shared/injected.js\"></script><link href=\"a.png",
+                "16x16",
+            ),
+            ("/icons/<angle>'&copy;\".png", "16x16"),
+        ] {
+            let root = tempfile::tempdir().expect("project");
+            write_manifest(root.path(), source, sizes);
+            let manifest = super::read_manifest(root.path())
+                .expect("manifest")
+                .expect("manifest present");
+            let head = super::manifest_head(&manifest);
+            let tags = start_tags(&head);
+            assert_eq!(
+                tags.len(),
+                3,
+                "metadata must produce only three links: {head}"
+            );
+            assert!(tags.iter().all(|(name, _)| name == "link"), "{head}");
+            assert_eq!(tags[1].1.len(), 3, "no injected icon attributes: {head}");
+            assert_eq!(tags[1].1["href"], source);
+            assert_eq!(tags[1].1["sizes"], sizes);
+            assert_eq!(
+                tags[2].1.len(),
+                2,
+                "no injected Apple icon attributes: {head}"
+            );
+            assert_eq!(tags[2].1["href"], source);
+        }
+    }
+
+    #[test]
+    fn a_project_without_a_manifest_uses_the_default_identity() {
+        let root = tempfile::tempdir().expect("root");
+        let defaults = NativeApplication::discover(root.path()).expect("defaults");
+        assert!(defaults.application_id.starts_with("ma.del.tachyon."));
+        assert_eq!(defaults.version, "1.0.0");
+        assert_eq!(defaults.build, 1);
+        assert_eq!(defaults.entry_route, "/");
+    }
+
+    #[test]
+    fn the_manifest_names_and_identifies_the_application() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({
+                "name": "Catalog App",
+                "start_url": "/products/",
+                "tac": {
+                    "api": { "url": "https://api.example.com" },
+                    "application": {
+                        "id": "dev.example.catalog",
+                        "version": "1.2.3",
+                        "build": 42,
+                        "window": { "width": 420, "height": 720, "minWidth": 320, "controls": ["close"] },
+                    },
+                },
+            }),
+        );
+        let configured = NativeApplication::discover(root.path()).expect("configured");
+        assert_eq!(configured.name, "Catalog App");
+        assert_eq!(configured.executable_name, "CatalogApp");
+        assert_eq!(configured.application_id, "dev.example.catalog");
+        assert_eq!(configured.version, "1.2.3");
+        assert_eq!(configured.build, 42);
+        assert_eq!(configured.entry_route, "/products");
+        assert_eq!(configured.window.width, 420);
+        assert_eq!(configured.window.height, 720);
+        assert_eq!(configured.window.min_width, Some(320));
+        assert!(configured.window.grants("close"));
+        assert_eq!(
+            configured.window.title_bar,
+            crate::native_title_bar::NativeTitleBar::Standard
+        );
+    }
+
+    #[test]
+    fn the_manifest_can_ask_for_an_integrated_title_bar_with_a_button_inset() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({ "tac": { "application": { "window": {
+                "titleBar": "integrated",
+                "titleBarButtonInset": { "leading": 20, "top": 35 },
+            } } } }),
+        );
+        let configured = NativeApplication::discover(root.path()).expect("configured");
+        assert!(configured.window.title_bar.is_integrated());
+        assert_eq!(
+            configured.window.title_bar_button_inset,
+            Some(
+                crate::native_title_bar_button_inset::NativeTitleBarButtonInset {
+                    leading: 20,
+                    top: 35,
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn the_theme_color_and_display_reach_the_native_window() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({
+                "theme_color": "#0f6cbd",
+                "display": "fullscreen",
+                "tac": { "application": { "window": { "width": 800, "height": 600 } } },
+            }),
+        );
+        let configured = NativeApplication::discover(root.path()).expect("configured");
+        assert_eq!(
+            configured.window.theme_color,
+            Some(crate::native_theme_color::NativeThemeColor {
+                red: 0x0f,
+                green: 0x6c,
+                blue: 0xbd,
+            })
+        );
+        assert!(configured.window.display.starts_fullscreen());
+        assert_eq!(configured.window.width, 800);
+    }
+
+    #[test]
+    fn the_background_color_and_orientation_reach_the_native_window() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({ "background_color": "#fa0", "orientation": "landscape" }),
+        );
+        let configured = NativeApplication::discover(root.path()).expect("configured");
+        assert_eq!(
+            configured.window.background_color,
+            Some(crate::native_theme_color::NativeThemeColor {
+                red: 0xff,
+                green: 0xaa,
+                blue: 0x00,
+            })
+        );
+        assert_eq!(
+            configured.window.orientation,
+            crate::native_orientation::NativeOrientation::Landscape
+        );
+    }
+
+    #[test]
+    fn an_orientation_outside_the_web_manifest_list_is_refused() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({ "orientation": "sideways" }),
+        );
+        let text = discovery_error(root.path());
+        assert!(text.contains("TY1601"), "{text}");
+    }
+
+    #[test]
+    fn a_display_mode_outside_the_web_manifest_list_is_refused() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(root.path(), &serde_json::json!({ "display": "kiosk" }));
+        let text = discovery_error(root.path());
+        assert!(text.contains("TY1601"), "{text}");
+        assert!(text.contains("unknown variant `kiosk`"), "{text}");
+    }
+
+    #[test]
+    fn a_manifest_without_tac_application_keeps_the_default_identity() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(root.path(), &serde_json::json!({ "name": "Named" }));
+        let configured = NativeApplication::discover(root.path()).expect("configured");
+        assert_eq!(configured.name, "Named");
+        assert!(configured.application_id.starts_with("ma.del.tachyon."));
+        assert_eq!(configured.window, super::WindowConfiguration::default());
+    }
+
+    #[test]
+    fn invalid_manifest_application_values_are_refused_with_a_message() {
+        for (application, expected) in [
+            (
+                serde_json::json!({ "id": "INVALID" }),
+                "tac.application.id must be",
+            ),
+            (
+                serde_json::json!({ "id": "single" }),
+                "tac.application.id must be",
+            ),
+            (
+                serde_json::json!({ "version": "bad version" }),
+                "tac.application.version must be",
+            ),
+            (
+                serde_json::json!({ "version": "" }),
+                "tac.application.version must be",
+            ),
+            (
+                serde_json::json!({ "build": 0 }),
+                "tac.application.build must be a whole number",
+            ),
+            (serde_json::json!({ "build": -3 }), "invalid value"),
+            (serde_json::json!({ "build": "12" }), "invalid type"),
+            (
+                serde_json::json!({ "window": { "width": 10 } }),
+                "tac.application.window sizes",
+            ),
+            (
+                serde_json::json!({ "window": { "width": 400, "minWidth": 500 } }),
+                "tac.application.window sizes",
+            ),
+            (
+                serde_json::json!({ "window": { "controls": ["close", "close"] } }),
+                "tac.application.window sizes",
+            ),
+            (
+                serde_json::json!({ "window": { "controls": ["teleport"] } }),
+                "'teleport' is not a window control",
+            ),
+            (
+                serde_json::json!({ "window": { "minwidth": 300 } }),
+                "unknown field `minwidth`",
+            ),
+            (
+                serde_json::json!({ "window": { "titleBar": "hidden" } }),
+                "unknown variant `hidden`",
+            ),
+            (
+                serde_json::json!({ "window": { "titleBarButtonInset": { "leading": 20, "top": 30 } } }),
+                "titleBarButtonInset needs \"titleBar\": \"integrated\"",
+            ),
+            (
+                serde_json::json!({ "window": { "titleBar": "integrated", "titleBarButtonInset": { "leading": 20, "top": 201 } } }),
+                "leading and top must be 0 to 200 points",
+            ),
+            (
+                serde_json::json!({ "window": { "titleBar": "integrated", "titleBarButtonInset": { "x": 20 } } }),
+                "unknown field `x`",
+            ),
+            (serde_json::json!({ "name": "App" }), "unknown field `name`"),
+            (
+                serde_json::json!({ "entryRoute": "/" }),
+                "unknown field `entryRoute`",
+            ),
+        ] {
+            let root = tempfile::tempdir().expect("root");
+            write_manifest_document(
+                root.path(),
+                &serde_json::json!({ "tac": { "application": application } }),
+            );
+            let text = discovery_error(root.path());
+            assert!(text.contains("TY1601"), "{text}");
+            assert!(text.contains(expected), "{application}: {text}");
+        }
+    }
+
+    #[test]
+    fn the_old_tachyon_manifest_member_is_refused() {
+        let root = tempfile::tempdir().expect("root");
+        write_manifest_document(
+            root.path(),
+            &serde_json::json!({ "tachyon": { "id": "dev.example.app" } }),
+        );
+        let text = discovery_error(root.path());
+        assert!(text.contains("moved to tac.application"), "{text}");
+    }
+}
