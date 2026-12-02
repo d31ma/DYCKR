@@ -34,6 +34,7 @@ impl TestProduct {
     const LOG_LINE: &'static str = "yckr-test-product: a log line on standard error";
     const PLAIN_TEXT: &'static str = "listening on port 3000";
     const LONG_LINE_BYTES: usize = 65_537;
+    const WRITE_PIECE_BYTES: usize = 4_096;
     #[cfg(windows)]
     const CTRL_BREAK_FILE: &'static str = "ctrl-break";
     #[cfg(windows)]
@@ -115,9 +116,17 @@ impl TestProduct {
     }
 
     fn send_text(&self, text: &str) {
+        let line = format!("{text}{}", self.line_end());
         let mut output = std::io::stdout().lock();
-        let _ = output.write_all(format!("{text}{}", self.line_end()).as_bytes());
-        let _ = output.flush();
+        for piece in line.as_bytes().chunks(Self::WRITE_PIECE_BYTES) {
+            if let Err(error) = output.write_all(piece) {
+                eprintln!("yckr-test-product: write failed: {error}");
+                return;
+            }
+        }
+        if let Err(error) = output.flush() {
+            eprintln!("yckr-test-product: write failed: {error}");
+        }
     }
 
     fn hello(&self, token: &str) -> Value {
