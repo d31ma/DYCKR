@@ -169,12 +169,13 @@ macro_rules! contract {
     };
 }
 
-pub const CONTRACTS: [Contract; 13] = [
+pub const CONTRACTS: [Contract; 14] = [
     contract!("annotation-modules", 1),
     contract!("application-config", 3),
     contract!("artifact-manifest", 1),
     contract!("capability-manifest", 1),
     contract!("diagnostics", 1),
+    contract!("engine-protocol", 1),
     contract!("handler-protocol", 1),
     contract!("hot-update", 1),
     contract!("launcher-protocol", 1),
