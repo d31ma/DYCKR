@@ -27,6 +27,8 @@ pub struct HandlerRequest {
 }
 
 impl HandlerRequest {
+    pub const PROTOCOL_VERSION: u8 = 2;
+
     #[must_use]
     pub fn route(
         request_id: impl Into<String>,
@@ -34,7 +36,7 @@ impl HandlerRequest {
         method: HttpMethod,
     ) -> Self {
         Self {
-            protocol_version: 1,
+            protocol_version: Self::PROTOCOL_VERSION,
             kind: HandlerRequestKind::Request,
             request_id: request_id.into(),
             operation: String::from("route.invoke"),

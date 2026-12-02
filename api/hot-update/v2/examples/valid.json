@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "sequence": 7,
   "kind": "island",
   "build_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",

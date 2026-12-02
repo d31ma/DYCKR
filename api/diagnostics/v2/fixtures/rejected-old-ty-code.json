@@ -1,0 +1,11 @@
+{
+  "contract_version": 2,
+  "diagnostics": [
+    {
+      "code": "TY1302",
+      "severity": "error",
+      "message": "Cannot bind the page server port.",
+      "spans": []
+    }
+  ]
+}

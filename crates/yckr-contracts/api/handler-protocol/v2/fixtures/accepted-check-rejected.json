@@ -1,0 +1,18 @@
+{
+  "protocol_version": 2,
+  "kind": "response",
+  "request_id": "req_01",
+  "status": 422,
+  "headers": {},
+  "error": {
+    "code": "KY2205",
+    "message": "Input breaks a Checked rule.",
+    "retryable": false,
+    "violations": [
+      {
+        "field": "name",
+        "rule": "Checked"
+      }
+    ]
+  }
+}

@@ -137,10 +137,12 @@ pub struct DiagnosticReport {
 }
 
 impl DiagnosticReport {
+    pub const CONTRACT_VERSION: u8 = 2;
+
     #[must_use]
-    pub const fn v1(diagnostics: Vec<Diagnostic>) -> Self {
+    pub const fn v2(diagnostics: Vec<Diagnostic>) -> Self {
         Self {
-            contract_version: 1,
+            contract_version: Self::CONTRACT_VERSION,
             diagnostics,
         }
     }
@@ -228,8 +230,8 @@ mod tests {
         assert_eq!(decoded, diagnostic);
         assert!(serde_json::to_string(&Severity::Error)?.contains("error"));
         assert!(serde_json::to_string(&Severity::Information)?.contains("information"));
-        let report = DiagnosticReport::v1(vec![diagnostic]);
-        assert_eq!(serde_json::to_value(report)?["contract_version"], 1);
+        let report = DiagnosticReport::v2(vec![diagnostic]);
+        assert_eq!(serde_json::to_value(report)?["contract_version"], 2);
         Ok(())
     }
 }

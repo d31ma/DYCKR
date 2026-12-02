@@ -14,8 +14,10 @@ pub struct HotUpdate {
 }
 
 impl HotUpdate {
+    pub const CONTRACT_VERSION: u8 = 2;
+
     #[must_use]
-    pub const fn v1(
+    pub const fn v2(
         sequence: u64,
         kind: HotUpdateKind,
         build_id: Option<String>,
@@ -24,7 +26,7 @@ impl HotUpdate {
         diagnostics: Option<yckr_diagnostics::DiagnosticReport>,
     ) -> Self {
         Self {
-            contract_version: 1,
+            contract_version: Self::CONTRACT_VERSION,
             sequence,
             kind,
             build_id,

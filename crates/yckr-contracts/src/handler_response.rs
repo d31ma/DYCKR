@@ -16,6 +16,8 @@ pub struct HandlerResponse {
 }
 
 impl HandlerResponse {
+    pub const PROTOCOL_VERSION: u8 = 2;
+
     #[must_use]
     pub fn success(
         request_id: impl Into<String>,
@@ -24,7 +26,7 @@ impl HandlerResponse {
         body: HandlerBody,
     ) -> Self {
         Self {
-            protocol_version: 1,
+            protocol_version: Self::PROTOCOL_VERSION,
             kind: HandlerResponseKind::Response,
             request_id: request_id.into(),
             status,
@@ -37,7 +39,7 @@ impl HandlerResponse {
     #[must_use]
     pub fn error(request_id: impl Into<String>, status: u16, error: HandlerProtocolError) -> Self {
         Self {
-            protocol_version: 1,
+            protocol_version: Self::PROTOCOL_VERSION,
             kind: HandlerResponseKind::Response,
             request_id: request_id.into(),
             status,

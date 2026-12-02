@@ -29,7 +29,7 @@ impl Failure {
 
     #[must_use]
     pub fn report(&self) -> DiagnosticReport {
-        DiagnosticReport::v1(self.diagnostics.clone())
+        DiagnosticReport::v2(self.diagnostics.clone())
     }
 }
 
@@ -108,7 +108,7 @@ mod tests {
             None,
         ));
         assert!(failure.to_string().contains("error[TY1002]"));
-        assert_eq!(failure.report().contract_version, 1);
+        assert_eq!(failure.report().contract_version, 2);
         assert_eq!(failure.diagnostics().len(), 1);
     }
 

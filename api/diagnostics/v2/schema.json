@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://tachyon.del.ma/schema/diagnostics/v1",
-  "title": "Tachyon Diagnostics v1",
+  "$id": "https://tachyon.del.ma/schema/diagnostics/v2",
+  "title": "Tachyon Diagnostics v2",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract_version", "diagnostics"],
   "properties": {
-    "contract_version": { "const": 1 },
+    "contract_version": { "const": 2 },
     "diagnostics": {
       "type": "array",
       "items": {
@@ -16,7 +16,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "pattern": "^TY[0-9]{4}$"
+            "pattern": "^(KW|KY|YC|BY)[0-9]{4}$"
           },
           "severity": {
             "enum": ["error", "warning", "information"]

@@ -1,0 +1,29 @@
+{
+  "contract_version": 2,
+  "diagnostics": [
+    {
+      "code": "KW1302",
+      "severity": "error",
+      "message": "Cannot bind the page server port.",
+      "spans": []
+    },
+    {
+      "code": "KY2205",
+      "severity": "error",
+      "message": "Input breaks a Checked rule.",
+      "spans": []
+    },
+    {
+      "code": "YC1302",
+      "severity": "error",
+      "message": "Cannot bind the backend port.",
+      "spans": []
+    },
+    {
+      "code": "BY0001",
+      "severity": "error",
+      "message": "The storage root is not usable.",
+      "spans": []
+    }
+  ]
+}

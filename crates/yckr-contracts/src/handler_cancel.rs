@@ -10,10 +10,12 @@ pub struct HandlerCancel {
 }
 
 impl HandlerCancel {
+    pub const PROTOCOL_VERSION: u8 = 2;
+
     #[must_use]
-    pub fn v1(request_id: impl Into<String>) -> Self {
+    pub fn v2(request_id: impl Into<String>) -> Self {
         Self {
-            protocol_version: 1,
+            protocol_version: Self::PROTOCOL_VERSION,
             kind: HandlerCancelKind::Cancel,
             request_id: request_id.into(),
         }

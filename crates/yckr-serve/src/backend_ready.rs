@@ -87,7 +87,7 @@ mod tests {
         );
         assert_eq!(
             BackendReady::failure(
-                b"tachyon-backend-failed {\"contract_version\":1,\"diagnostics\":[]}\n"
+                b"tachyon-backend-failed {\"contract_version\":2,\"diagnostics\":[]}\n"
             ),
             None
         );

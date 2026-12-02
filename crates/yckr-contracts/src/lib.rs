@@ -6,6 +6,7 @@ mod artifact_toolchain;
 mod capability_grant;
 mod capability_manifest;
 mod collision_policy;
+mod compatibility_fixture;
 mod control_token_form;
 mod counted_comparison;
 mod handler_body;
@@ -69,6 +70,7 @@ pub use artifact_toolchain::ArtifactToolchain;
 pub use capability_grant::CapabilityGrant;
 pub use capability_manifest::CapabilityManifest;
 pub use collision_policy::CollisionPolicy;
+pub use compatibility_fixture::CompatibilityFixture;
 pub use control_token_form::ControlTokenForm;
 pub use counted_comparison::CountedComparison;
 pub use handler_body::HandlerBody;
@@ -174,10 +176,10 @@ pub const CONTRACTS: [Contract; 14] = [
     contract!("application-config", 3),
     contract!("artifact-manifest", 1),
     contract!("capability-manifest", 1),
-    contract!("diagnostics", 1),
+    contract!("diagnostics", 2),
     contract!("engine-protocol", 1),
-    contract!("handler-protocol", 1),
-    contract!("hot-update", 1),
+    contract!("handler-protocol", 2),
+    contract!("hot-update", 2),
     contract!("launcher-protocol", 1),
     contract!("native-host", 3),
     contract!("native-ui", 1),
@@ -203,11 +205,12 @@ mod tests {
 
     use super::{
         ArtifactContractVersions, ArtifactManifest, ArtifactOutput, ArtifactTarget,
-        ArtifactToolchain, CONTRACTS, CapabilityManifest, CollisionPolicy, Contract, HandlerBody,
-        HandlerBodyEncoding, HandlerCancel, HandlerEnvelope, HandlerHeaders, HandlerProtocolError,
-        HandlerRequest, HandlerResponse, HotUpdate, HotUpdateKind, HttpMethod, NativeAccessibility,
-        NativeNode, NativeTarget, NativeUi, RouteContext, RouteEntry, RouteHandler, RouteKind,
-        RouteManifest, WebSurfaceBridge, WebSurfaceSource, find, parse_schema,
+        ArtifactToolchain, CONTRACTS, CapabilityManifest, CollisionPolicy, CompatibilityFixture,
+        Contract, HandlerBody, HandlerBodyEncoding, HandlerCancel, HandlerEnvelope, HandlerHeaders,
+        HandlerProtocolError, HandlerRequest, HandlerResponse, HotUpdate, HotUpdateKind,
+        HttpMethod, NativeAccessibility, NativeNode, NativeTarget, NativeUi, RouteContext,
+        RouteEntry, RouteHandler, RouteKind, RouteManifest, WebSurfaceBridge, WebSurfaceSource,
+        find, parse_schema,
     };
     use std::collections::BTreeMap;
 
@@ -244,6 +247,73 @@ mod tests {
         Ok(())
     }
 
+    fn fixture_verdict(
+        contract: &str,
+        name: &str,
+    ) -> Result<(bool, bool), Box<dyn std::error::Error>> {
+        let fixture = CompatibilityFixture::find(contract, name)
+            .ok_or_else(|| io::Error::other(format!("missing fixture {contract}/{name}")))?;
+        let schema = find(contract).ok_or_else(|| io::Error::other("missing contract"))?;
+        let validator = jsonschema::validator_for(&parse_schema(schema)?)?;
+        let document = serde_json::from_str(fixture.document)?;
+        Ok((fixture.accepted, validator.is_valid(&document)))
+    }
+
+    #[test]
+    fn a_ty_code_fails_every_v2_contract() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            fixture_verdict("diagnostics", "rejected-old-ty-code")?,
+            (false, false)
+        );
+        assert_eq!(
+            fixture_verdict("handler-protocol", "rejected-old-ty-code")?,
+            (false, false)
+        );
+        assert_eq!(
+            fixture_verdict("hot-update", "rejected-diagnostics-old-ty-code")?,
+            (false, false)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_product_prefix_passes_every_v2_contract() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            fixture_verdict("diagnostics", "accepted-every-prefix")?,
+            (true, true)
+        );
+        assert_eq!(
+            fixture_verdict("handler-protocol", "accepted-check-rejected")?,
+            (true, true)
+        );
+        assert_eq!(
+            fixture_verdict("hot-update", "accepted-diagnostics-every-prefix")?,
+            (true, true)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_1_document_fails_every_v2_contract() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            fixture_verdict("diagnostics", "rejected-contract-version-1")?,
+            (false, false)
+        );
+        assert_eq!(
+            fixture_verdict("handler-protocol", "rejected-protocol-version-1")?,
+            (false, false)
+        );
+        assert_eq!(
+            fixture_verdict("hot-update", "rejected-contract-version-1")?,
+            (false, false)
+        );
+        assert_eq!(
+            fixture_verdict("hot-update", "rejected-diagnostics-contract-version-1")?,
+            (false, false)
+        );
+        Ok(())
+    }
+
     #[test]
     fn registry_names_and_ids_are_unique_and_ordered() {
         let mut names = CONTRACTS
@@ -274,14 +344,14 @@ mod tests {
         );
         assert_eq!(
             find("hot-update").map(|contract| contract.major_version),
-            Some(1)
+            Some(2)
         );
         assert!(find("unknown").is_none());
     }
 
     #[test]
     fn hot_update_has_the_canonical_wire_shape() -> Result<(), Box<dyn std::error::Error>> {
-        let update = HotUpdate::v1(
+        let update = HotUpdate::v2(
             7,
             HotUpdateKind::Island,
             Some(String::from(
@@ -505,16 +575,16 @@ mod tests {
         let failure = HandlerResponse::error(
             "req_02",
             500,
-            HandlerProtocolError::new("TY2201", "Handler failed."),
+            HandlerProtocolError::new("KY2201", "Handler failed."),
         );
         let failure_value = serde_json::to_value(failure)?;
         assert!(failure_value.get("body").is_none());
-        assert_eq!(failure_value["error"]["code"], "TY2201");
+        assert_eq!(failure_value["error"]["code"], "KY2201");
         Ok(())
     }
 
     fn assert_cancel_envelope() -> Result<(), serde_json::Error> {
-        let cancel = HandlerCancel::v1("req_01");
+        let cancel = HandlerCancel::v2("req_01");
         let cancel_value = serde_json::to_value(HandlerEnvelope::Cancel(cancel.clone()))?;
         assert_eq!(cancel_value["kind"], "cancel");
         assert_eq!(
@@ -560,6 +630,15 @@ mod tests {
                 if root != embedded {
                     mismatches.push(path);
                 }
+            }
+        }
+        for fixture in &CompatibilityFixture::ALL {
+            let path = format!(
+                "api/{}/v{}/fixtures/{}.json",
+                fixture.contract, fixture.major_version, fixture.name
+            );
+            if std::fs::read_to_string(repository_file(&path))? != fixture.document {
+                mismatches.push(path);
             }
         }
         Ok(mismatches)

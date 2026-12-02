@@ -20,6 +20,13 @@ backward-compatible. A breaking change needs all of these:
 - compatibility fixtures;
 - a new major-version directory.
 
+Version 2 of `diagnostics`, `handler-protocol` and `hot-update` (2026-12-02)
+was made by the President's decision in place of an RFC
+(`docs/adr/0001-product-error-code-prefixes.md`). Its migration note is
+`docs/release-notes/error-code-prefixes.md`, and its compatibility fixtures are
+in each contract's `v2/fixtures/` folder. There is no deprecation window:
+version 1 stays here for the old products, and new products speak version 2.
+
 The `yckr-contracts` crate embeds these files. Its tests check every schema
 against its meta-schema. They also run both examples through the compiled
 validator.
