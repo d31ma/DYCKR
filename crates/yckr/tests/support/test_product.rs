@@ -34,6 +34,10 @@ impl TestProduct {
     const LOG_LINE: &'static str = "yckr-test-product: a log line on standard error";
     const PLAIN_TEXT: &'static str = "listening on port 3000";
     const LONG_LINE_BYTES: usize = 65_537;
+    #[cfg(windows)]
+    const CTRL_BREAK_FILE: &'static str = "ctrl-break";
+    #[cfg(windows)]
+    const CTRL_BREAK_WAIT: Duration = Duration::from_secs(2);
 
     fn from_environment() -> Self {
         let name = Self::own_name();
@@ -276,7 +280,7 @@ impl TestProduct {
     fn answer(&self, message: &Value) {
         match message["kind"].as_str() {
             Some("request") => self.answer_status(message),
-            Some("shutdown") => self.stop(),
+            Some("shutdown") => self.stop_after_shutdown(),
             _ => {}
         }
     }
@@ -287,6 +291,21 @@ impl TestProduct {
         }
         let request_id = message["request_id"].as_str().unwrap_or_default();
         self.send(&self.status(request_id));
+    }
+
+    fn stop_after_shutdown(&self) {
+        #[cfg(windows)]
+        self.wait_for_the_ctrl_break_watcher();
+        self.stop();
+    }
+
+    #[cfg(windows)]
+    fn wait_for_the_ctrl_break_watcher(&self) {
+        let file = self.sandbox.join(Self::CTRL_BREAK_FILE);
+        let begun = std::time::Instant::now();
+        while !file.exists() && begun.elapsed() < Self::CTRL_BREAK_WAIT {
+            thread::sleep(Self::RELEASE_POLL);
+        }
     }
 
     fn stop(&self) {
