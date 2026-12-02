@@ -17,6 +17,7 @@ struct Sandbox {
 impl Sandbox {
     const VERSION: &'static str = EngineCache::VERSION;
     const WAIT: Duration = Duration::from_secs(20);
+    const LOG_LINE: &'static str = "yckr-test-product: a log line on standard error";
 
     fn new(name: &str) -> Self {
         let root = EngineCache::project_root(&format!("supervision-{name}"));
@@ -232,6 +233,7 @@ fn ctrl_break_stops_a_supervised_product_within_one_grace() {
         "{message}"
     );
     assert!(sandbox.file("stopped").exists());
+    assert!(!sandbox.file("stdin-closed").exists());
     assert!(sandbox.file("ctrl-break").exists());
 }
 
@@ -336,13 +338,13 @@ fn the_token_is_never_on_the_command_line_in_the_environment_or_in_the_output() 
 }
 
 #[test]
-fn the_product_gets_the_control_address_and_not_the_launcher_flags() {
+fn the_product_gets_the_control_pipes_and_not_the_launcher_flags() {
     let sandbox = Sandbox::new("arguments");
     let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
     let _ = sandbox.release(child);
     let runs = sandbox.text("runs");
-    assert!(runs.starts_with("serve --control 127.0.0.1:"), "{runs}");
+    assert_eq!(runs.lines().next(), Some("serve --control stdio"), "{runs}");
     assert!(!runs.contains("--kw"), "{runs}");
 }
 
@@ -421,11 +423,8 @@ fn the_combined_backend_gets_serve_and_the_root_only() {
     let runs = sandbox.text("runs");
     let backend = runs.lines().next().unwrap_or_default();
     let frontend = runs.lines().nth(1).unwrap_or_default();
-    assert!(backend.starts_with("serve ./shop --control "), "{runs}");
-    assert!(
-        frontend.starts_with("dev ./shop --open --control "),
-        "{runs}"
-    );
+    assert_eq!(backend, "serve ./shop --control stdio", "{runs}");
+    assert_eq!(frontend, "dev ./shop --open --control stdio", "{runs}");
 }
 
 #[test]
@@ -528,4 +527,166 @@ fn a_product_that_ends_after_the_token_was_written_gives_its_own_code() {
     assert_eq!(output.status.code(), Some(5), "{}", text(&output.stderr));
     assert_eq!(sandbox.text("order"), "kyckr start\nkyckr token-received\n");
     assert_eq!(sandbox.text("runs").lines().count(), 1);
+}
+
+struct ProductProcesses;
+
+impl ProductProcesses {
+    const GONE_POLL: Duration = Duration::from_millis(50);
+
+    #[cfg(unix)]
+    fn is_running(pid: u32) -> bool {
+        Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("/bin/kill -0")
+            .success()
+    }
+
+    #[cfg(windows)]
+    fn is_running(pid: u32) -> bool {
+        let output = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    fn is_gone_within(pid: u32, bound: Duration) -> bool {
+        let begun = Instant::now();
+        while begun.elapsed() < bound {
+            if !Self::is_running(pid) {
+                return true;
+            }
+            std::thread::sleep(Self::GONE_POLL);
+        }
+        !Self::is_running(pid)
+    }
+}
+
+#[test]
+fn text_before_the_hello_is_refused() {
+    let sandbox = Sandbox::new("chatty");
+    let output = sandbox.run("kw", "kwyckr", "chatty");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{message}");
+    assert!(
+        message.contains("yckr: cannot open the control link: "),
+        "{message}"
+    );
+    assert!(
+        sandbox
+            .text("answer")
+            .contains("\"code\":\"malformed_message\""),
+        "{}",
+        sandbox.text("answer")
+    );
+    assert_eq!(sandbox.text("runs").lines().count(), 1);
+}
+
+#[test]
+fn a_product_with_no_hello_is_stopped_after_the_start_limit() {
+    let sandbox = Sandbox::new("mute");
+    let begun = Instant::now();
+    let output = sandbox.run("kw", "kwyckr", "mute");
+    let elapsed = begun.elapsed();
+    let message = text(&output.stderr);
+    assert!(elapsed < Duration::from_secs(25), "{elapsed:?}");
+    assert_eq!(output.status.code(), Some(3), "{message}");
+    assert!(
+        message.contains("the product did not say hello on its control link within 10 s"),
+        "{message}"
+    );
+    assert!(sandbox.file("stdin-closed").exists());
+    assert_eq!(sandbox.text("runs").lines().count(), 1);
+}
+
+#[test]
+fn a_killed_launcher_leaves_no_product() {
+    let sandbox = Sandbox::new("killed-launcher");
+    let mut child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    let pid: u32 = sandbox
+        .text("pid-kwyckr")
+        .trim()
+        .parse()
+        .expect("the product's pid");
+    child.kill().expect("kill yckr");
+    let _ = child.wait();
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("stdin-closed").exists()));
+    assert!(
+        ProductProcesses::is_gone_within(pid, Duration::from_secs(5)),
+        "the product {pid} is still running"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_sends_shutdown_before_it_closes_standard_input() {
+    let sandbox = Sandbox::new("shutdown-first");
+    let child = sandbox.start("kw", "kwyckr", "serve", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    let output = Sandbox::stop(child);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(sandbox.file("stopped").exists());
+    assert!(!sandbox.file("stdin-closed").exists());
+}
+
+#[test]
+fn a_line_over_the_limit_ends_the_link_once() {
+    let sandbox = Sandbox::new("long-line");
+    let child = sandbox.start("kw", "kwyckr", "long-line-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    std::thread::sleep(Duration::from_millis(500));
+    let output = sandbox.release(child);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{message}");
+    assert_eq!(
+        message
+            .matches("yckr: kwyckr: a line is longer than 65536 bytes; the control link is closed")
+            .count(),
+        1,
+        "{message}"
+    );
+    assert!(sandbox.file("stopped").exists());
+}
+
+#[test]
+fn a_carriage_return_before_the_newline_is_accepted() {
+    let sandbox = Sandbox::new("crlf");
+    let child = sandbox.start("kw", "kwyckr", "crlf-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    std::thread::sleep(Duration::from_millis(300));
+    let output = sandbox.release(child);
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{message}");
+    assert!(
+        message.contains("yckr: kwyckr 0.0.0-test (abc1234) ready at 127.0.0.1:41234"),
+        "{message}"
+    );
+}
+
+#[test]
+fn no_port_is_opened_for_the_link() {
+    let sandbox = Sandbox::new("no-port");
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    let _ = sandbox.release(child);
+    let runs = sandbox.text("runs");
+    assert!(!runs.contains("127.0.0.1"), "{runs}");
+    assert!(runs.contains("--control stdio"), "{runs}");
+}
+
+#[test]
+fn product_logs_on_standard_error_reach_the_terminal() {
+    let sandbox = Sandbox::new("logs");
+    let child = sandbox.start("kw", "kwyckr", "serve-until-release", &[]);
+    assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
+    let output = sandbox.release(child);
+    let message = text(&output.stderr);
+    let printed = text(&output.stdout);
+    assert!(message.contains(Sandbox::LOG_LINE), "{message}");
+    assert!(!printed.contains(Sandbox::LOG_LINE), "{printed}");
+    assert!(!printed.contains("\"kind\""), "{printed}");
 }

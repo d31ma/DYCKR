@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::exit;
 use std::thread;
@@ -24,10 +23,17 @@ struct TestProduct {
 impl TestProduct {
     const WRONG_TOKEN: &'static str = "fixture_token_that_is_wrong_000000000000000";
     const DEFAULT_PORT: &'static str = "41234";
+    const CONTROL_PIPES: &'static str = "stdio";
     const UNTIL_RELEASE: &'static str = "-until-release";
     const RELEASE_POLL: Duration = Duration::from_millis(50);
     const RELEASE_BOUND: Duration = Duration::from_secs(60);
     const RELEASE_TIMED_OUT: i32 = 98;
+    const INPUT_ENDED: i32 = 3;
+    const REFUSED: i32 = 4;
+    const NOT_PIPES: i32 = 6;
+    const LOG_LINE: &'static str = "yckr-test-product: a log line on standard error";
+    const PLAIN_TEXT: &'static str = "listening on port 3000";
+    const LONG_LINE_BYTES: usize = 65_537;
 
     fn from_environment() -> Self {
         let name = Self::own_name();
@@ -91,8 +97,21 @@ impl TestProduct {
         format!("127.0.0.1:{port}")
     }
 
-    fn send(stream: &mut TcpStream, value: &Value) {
-        let _ = stream.write_all(format!("{value}\n").as_bytes());
+    fn line_end(&self) -> &'static str {
+        if self.base_mode() == "crlf" {
+            return "\r\n";
+        }
+        "\n"
+    }
+
+    fn send(&self, value: &Value) {
+        self.send_text(&value.to_string());
+    }
+
+    fn send_text(&self, text: &str) {
+        let mut output = std::io::stdout().lock();
+        let _ = output.write_all(format!("{text}{}", self.line_end()).as_bytes());
+        let _ = output.flush();
     }
 
     fn hello(&self, token: &str) -> Value {
@@ -123,29 +142,39 @@ impl TestProduct {
 
     fn run(&self) {
         self.run_short_command();
+        eprintln!("{}", Self::LOG_LINE);
         self.record("runs", &self.arguments.join(" "));
         self.record("order", &format!("{} start", self.name));
+        self.record(
+            &format!("pid-{}", self.name),
+            &std::process::id().to_string(),
+        );
         if self.mode == "exit-before-ready" {
             exit(5);
         }
         if self.mode == "sleep-then-exit" {
             self.exit_after_the_token_arrived();
         }
-        let token = Self::read_token();
+        let token = Self::read_input_line().unwrap_or_default();
         self.check_secrecy_rules(&token);
-        let control = self.value_after("--control").unwrap_or_default();
-        let Ok(mut stream) = TcpStream::connect(&control) else {
-            exit(6);
-        };
-        self.say_hello(&mut stream, &token);
-        let mut reader = BufReader::new(stream.try_clone().unwrap_or_else(|_| exit(7)));
-        self.record("answer", &Self::read_line(&mut reader));
-        self.after_ready(&mut stream, &mut reader);
+        if self.value_after("--control").as_deref() != Some(Self::CONTROL_PIPES) {
+            exit(Self::NOT_PIPES);
+        }
+        if self.mode == "mute" {
+            self.wait_for_the_input_to_end();
+        }
+        self.say_hello(&token);
+        let answer = Self::read_input_line().unwrap_or_default();
+        self.record("answer", &answer);
+        if answer.contains("\"kind\":\"error\"") {
+            exit(Self::REFUSED);
+        }
+        self.after_ready();
     }
 
     fn exit_after_the_token_arrived(&self) {
         thread::sleep(Duration::from_millis(300));
-        let token = Self::read_token();
+        let token = Self::read_input_line().unwrap_or_default();
         if !token.is_empty() {
             self.record("order", &format!("{} token-received", self.name));
         }
@@ -167,59 +196,49 @@ impl TestProduct {
         );
     }
 
-    fn read_token() -> String {
+    fn read_input_line() -> Option<String> {
         let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        line.trim_end().to_owned()
+        let read = std::io::stdin().lock().read_line(&mut line).unwrap_or(0);
+        if read == 0 {
+            return None;
+        }
+        Some(line.trim_end().to_owned())
     }
 
-    fn say_hello(&self, stream: &mut TcpStream, token: &str) {
+    fn say_hello(&self, token: &str) {
         let _ = fs::write(self.sandbox.join("token-for-test"), token);
+        if self.mode == "chatty" {
+            self.send_text(Self::PLAIN_TEXT);
+        }
         let sent = if self.mode == "wrong-token" {
             Self::WRONG_TOKEN
         } else {
             token
         };
-        Self::send(stream, &self.hello(sent));
+        self.send(&self.hello(sent));
     }
 
-    fn read_line(reader: &mut BufReader<TcpStream>) -> String {
-        let mut line = String::new();
-        let _ = reader.read_line(&mut line);
-        line.trim_end().to_owned()
-    }
-
-    fn after_ready(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
-        if self.mode == "wrong-token" {
-            exit(4);
-        }
-        Self::send(stream, &Self::event("starting", None));
-        Self::send(stream, &Self::event("ready", Some(&self.address())));
+    fn after_ready(&self) {
+        self.send(&Self::event("starting", None));
+        self.send(&Self::event("ready", Some(&self.address())));
         self.record("ready", "");
         self.record(&format!("ready-{}", self.name), "");
         self.record("order", &format!("{} ready", self.name));
-        self.watch_stdin();
-        self.follow_mode(stream, reader);
+        if self.base_mode() == "long-line" {
+            self.send_text(&"x".repeat(Self::LONG_LINE_BYTES));
+        }
+        self.follow_mode();
     }
 
-    fn watch_stdin(&self) {
-        let sandbox = self.sandbox.clone();
-        thread::spawn(move || {
-            let mut rest = String::new();
-            while std::io::stdin().read_line(&mut rest).unwrap_or(0) > 0 {}
-            let _ = fs::write(sandbox.join("stdin-closed"), "");
-        });
-    }
-
-    fn follow_mode(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+    fn follow_mode(&self) {
         if self.mode.ends_with(Self::UNTIL_RELEASE) {
-            self.stop_when_released(stream);
+            self.stop_when_released();
         }
         match self.base_mode() {
             "crash" => Self::end_after(Duration::from_millis(300), 3),
             "finish" => Self::end_after(Duration::from_millis(300), 0),
             "fail-after-ready" => Self::end_after(Duration::from_millis(300), 9),
-            _ => self.serve(stream, reader),
+            _ => self.serve(),
         }
     }
 
@@ -234,54 +253,62 @@ impl TestProduct {
         exit(code);
     }
 
-    fn serve(&self, stream: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
+    fn serve(&self) {
         loop {
-            let line = Self::read_line(reader);
+            let Some(line) = Self::read_input_line() else {
+                self.input_ended();
+            };
             let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-            self.answer(stream, &message);
+            self.answer(&message);
         }
     }
 
-    fn answer(&self, stream: &mut TcpStream, message: &Value) {
+    fn wait_for_the_input_to_end(&self) {
+        while Self::read_input_line().is_some() {}
+        self.input_ended();
+    }
+
+    fn input_ended(&self) -> ! {
+        self.record("stdin-closed", "");
+        exit(Self::INPUT_ENDED);
+    }
+
+    fn answer(&self, message: &Value) {
         match message["kind"].as_str() {
-            Some("request") => self.answer_status(stream, message),
-            Some("shutdown") => self.stop(stream),
-            None => exit(0),
+            Some("request") => self.answer_status(message),
+            Some("shutdown") => self.stop(),
             _ => {}
         }
     }
 
-    fn answer_status(&self, stream: &mut TcpStream, message: &Value) {
+    fn answer_status(&self, message: &Value) {
         if self.base_mode() == "silent" {
             return;
         }
         let request_id = message["request_id"].as_str().unwrap_or_default();
-        Self::send(stream, &self.status(request_id));
+        self.send(&self.status(request_id));
     }
 
-    fn stop(&self, stream: &mut TcpStream) {
-        Self::send(stream, &Self::event("stopping", None));
+    fn stop(&self) {
+        self.send(&Self::event("stopping", None));
         self.record("stopped", "");
         self.record(&format!("stopped-{}", self.name), "");
         exit(0);
     }
 
-    fn stop_when_released(&self, stream: &TcpStream) {
+    fn stop_when_released(&self) {
         let product = Self {
             name: self.name.clone(),
             mode: self.mode.clone(),
             sandbox: self.sandbox.clone(),
             arguments: self.arguments.clone(),
         };
-        let Ok(mut events) = stream.try_clone() else {
-            exit(7);
-        };
         thread::spawn(move || {
             let release = product.sandbox.join("release");
             let begun = std::time::Instant::now();
             while begun.elapsed() < Self::RELEASE_BOUND {
                 if release.exists() {
-                    product.stop(&mut events);
+                    product.stop();
                 }
                 thread::sleep(Self::RELEASE_POLL);
             }

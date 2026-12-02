@@ -4,7 +4,6 @@ use std::time::Duration;
 use tachyon_contracts::{
     LauncherFlags, LauncherMessage, LauncherShutdown, ProductEvent, ProductName, ProductState,
 };
-use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -32,7 +31,6 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
-    const LOOPBACK: &'static str = "127.0.0.1:0";
     const STOP_WAIT: Duration = Duration::from_millis(
         LauncherShutdown::GRACE_MS as u64 + LauncherShutdown::KILL_AFTER_GRACE_MS as u64,
     );
@@ -63,9 +61,8 @@ impl Supervisor {
     }
 
     pub async fn supervise(mut self) -> u8 {
-        let setup = Self::setup(self.external_stop.take()).await;
-        let (listener, mut stop) = match setup {
-            Ok(setup) => setup,
+        let mut stop = match StopSignal::listen(self.external_stop.take()) {
+            Ok(stop) => stop,
             Err(message) => return Self::report(&message),
         };
         self.lines.running(
@@ -74,21 +71,11 @@ impl Supervisor {
             &self.product.binary,
         );
         loop {
-            let end = self.one_run(&listener, &mut stop).await;
+            let end = self.one_run(&mut stop).await;
             if let Some(code) = self.after(end, &mut stop).await {
                 return code;
             }
         }
-    }
-
-    async fn setup(
-        external_stop: Option<watch::Receiver<bool>>,
-    ) -> Result<(TcpListener, StopSignal), String> {
-        let listener = TcpListener::bind(Self::LOOPBACK)
-            .await
-            .map_err(|error| format!("cannot open the control address: {error}"))?;
-        let stop = StopSignal::listen(external_stop)?;
-        Ok((listener, stop))
     }
 
     async fn after(&mut self, end: RunEnd, stop: &mut StopSignal) -> Option<u8> {
@@ -146,49 +133,65 @@ impl Supervisor {
         }
     }
 
-    async fn one_run(&mut self, listener: &TcpListener, stop: &mut StopSignal) -> RunEnd {
+    async fn one_run(&mut self, stop: &mut StopSignal) -> RunEnd {
         let started = Instant::now();
         let token = match ControlToken::fresh() {
             Ok(token) => token,
             Err(message) => return RunEnd::FailedStart(message),
         };
-        let arguments = self.arguments(listener);
+        let arguments = self.arguments();
         let (child, sink) = match ProductProcess::spawn(&self.product.binary, &arguments) {
             Ok(spawned) => spawned,
             Err(message) => return RunEnd::FailedStart(message),
         };
-        let mut process = match ProductProcess::start(child, sink, &token).await {
+        let process = match ProductProcess::start(child, sink, &token).await {
             Ok(Started::Running(process)) => *process,
             Ok(Started::ExitedEarly(exit)) => return Self::exited(exit, false, started),
             Err(message) => return RunEnd::FailedStart(message),
         };
+        self.link(process, token, stop, started).await
+    }
+
+    async fn link(
+        &mut self,
+        mut process: ProductProcess,
+        token: ControlToken,
+        stop: &mut StopSignal,
+        started: Instant,
+    ) -> RunEnd {
+        let (writer, reader) = match process.take_link() {
+            Ok(pipes) => pipes,
+            Err(message) => return Self::refused(&mut process, &message, started).await,
+        };
         let until = started + ControlConnection::START_LIMIT;
-        let accepted = tokio::select! {
-            accepted = ControlConnection::accept(listener, &token, until) => accepted,
+        let opened = tokio::select! {
+            opened = ControlConnection::open(writer, reader, &token, until) => opened,
             exit = process.exited() => return Self::exited(exit, false, started),
             () = stop.received() => return RunEnd::Stopped(process.stop_within(Self::STOP_WAIT).await),
         };
         drop(token);
-        match accepted {
+        match opened {
             Ok((connection, hello)) => {
                 self.lines.hello(&hello);
                 self.watch(&mut process, connection, stop, started).await
             }
-            Err(message) => {
-                let _ = process.stop_within(Self::STOP_WAIT).await;
-                RunEnd::FailedStart(message)
-            }
+            Err(message) => Self::refused(&mut process, &message, started).await,
         }
+    }
+
+    async fn refused(process: &mut ProductProcess, message: &str, started: Instant) -> RunEnd {
+        let _ = Self::report(&format!("cannot open the control link: {message}"));
+        let exit = process.stop_within(Self::STOP_WAIT).await;
+        Self::exited(exit, false, started)
     }
 
     async fn watch(
         &mut self,
         process: &mut ProductProcess,
-        connection: ControlConnection,
+        mut connection: ControlConnection,
         stop: &mut StopSignal,
         started: Instant,
     ) -> RunEnd {
-        let mut connection = Some(connection);
         let mut poll = StatusPoll::new();
         let mut ticker = tokio::time::interval(StatusPoll::INTERVAL);
         let mut was_ready = false;
@@ -196,11 +199,11 @@ impl Supervisor {
             let deadline = poll.deadline();
             tokio::select! {
                 exit = process.exited() => return Self::exited(exit, was_ready, started),
-                () = stop.received() => return RunEnd::Stopped(Self::stop_product(process, connection.as_mut()).await),
-                message = Self::next_message(connection.as_mut()) => {
+                () = stop.received() => return RunEnd::Stopped(Self::stop_product(process, connection).await),
+                message = Self::next_message(&mut connection) => {
                     was_ready |= self.handle(message, &mut connection, &mut poll).await;
                 }
-                _ = ticker.tick() => Self::poll(connection.as_mut(), &mut poll).await,
+                _ = ticker.tick() => Self::poll(&mut connection, &mut poll).await,
                 () = Self::sleep_until(deadline) => {
                     poll.expire();
                     self.lines.silent();
@@ -219,29 +222,20 @@ impl Supervisor {
 
     async fn stop_product(
         process: &mut ProductProcess,
-        connection: Option<&mut ControlConnection>,
+        mut connection: ControlConnection,
     ) -> ProductExit {
-        Self::send_shutdown(connection).await;
+        let _ = connection
+            .send(&LauncherMessage::Shutdown(LauncherShutdown::v1()))
+            .await;
+        drop(connection);
         process.stop_within(Self::STOP_WAIT).await
     }
 
-    async fn send_shutdown(connection: Option<&mut ControlConnection>) {
-        if let Some(connection) = connection {
-            let _ = connection
-                .send(&LauncherMessage::Shutdown(LauncherShutdown::v1()))
-                .await;
-        }
-    }
-
-    async fn next_message(connection: Option<&mut ControlConnection>) -> ControlMessage {
-        let Some(connection) = connection else {
+    async fn next_message(connection: &mut ControlConnection) -> ControlMessage {
+        if !connection.is_reading() {
             return std::future::pending().await;
-        };
-        match connection.receive().await {
-            Some(Ok(message)) => ControlMessage::Message(message),
-            Some(Err(failure)) => ControlMessage::Failure(failure),
-            None => ControlMessage::Closed,
         }
+        connection.receive().await
     }
 
     async fn sleep_until(deadline: Option<Instant>) {
@@ -251,8 +245,8 @@ impl Supervisor {
         }
     }
 
-    async fn poll(connection: Option<&mut ControlConnection>, poll: &mut StatusPoll) {
-        if let Some(connection) = connection {
+    async fn poll(connection: &mut ControlConnection, poll: &mut StatusPoll) {
+        if connection.is_reading() {
             let request = LauncherMessage::Request(poll.request());
             let _ = connection.send(&request).await;
         }
@@ -261,17 +255,21 @@ impl Supervisor {
     async fn handle(
         &mut self,
         message: ControlMessage,
-        connection: &mut Option<ControlConnection>,
+        connection: &mut ControlConnection,
         poll: &mut StatusPoll,
     ) -> bool {
         match message {
             ControlMessage::Message(message) => self.handle_message(message, poll),
             ControlMessage::Failure(failure) => {
-                Self::answer_failure(connection.as_mut(), &failure.to_error()).await;
+                Self::answer_failure(connection, &failure.to_error()).await;
+                false
+            }
+            ControlMessage::Broken(failure) => {
+                Self::answer_failure(connection, &failure.to_error()).await;
+                self.lines.broken(&failure);
                 false
             }
             ControlMessage::Closed => {
-                *connection = None;
                 self.lines.closed();
                 false
             }
@@ -316,14 +314,12 @@ impl Supervisor {
     }
 
     async fn answer_failure(
-        connection: Option<&mut ControlConnection>,
+        connection: &mut ControlConnection,
         error: &tachyon_contracts::LauncherError,
     ) {
-        if let Some(connection) = connection {
-            let _ = connection
-                .send(&LauncherMessage::Error(error.clone()))
-                .await;
-        }
+        let _ = connection
+            .send(&LauncherMessage::Error(error.clone()))
+            .await;
     }
 
     fn is_ready(state: ProductState) -> bool {
@@ -341,10 +337,10 @@ impl Supervisor {
         address.rsplit(':').next()?.parse().ok()
     }
 
-    fn arguments(&self, listener: &TcpListener) -> Vec<String> {
+    fn arguments(&self) -> Vec<String> {
         let mut arguments = self.product.arguments.clone();
         arguments.push(String::from(LauncherFlags::CONTROL));
-        arguments.push(Self::control_address(listener));
+        arguments.push(String::from(LauncherFlags::CONTROL_PIPES));
         arguments.extend(self.same_port());
         arguments
     }
@@ -359,13 +355,6 @@ impl Supervisor {
             (false, Some(port)) => vec![String::from(LauncherFlags::PORT), port.to_string()],
             _ => Vec::new(),
         }
-    }
-
-    fn control_address(listener: &TcpListener) -> String {
-        listener
-            .local_addr()
-            .map(|address| address.to_string())
-            .unwrap_or_default()
     }
 
     fn fail(message: &str) -> ExitCode {

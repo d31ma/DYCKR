@@ -3,41 +3,45 @@ use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use tokio::io::{AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio::process::{Child, Command};
 
 use crate::control_token::ControlToken;
 use crate::product_exit::ProductExit;
 use crate::started::Started;
 
-pub type TokenSink = Box<dyn AsyncWrite + Unpin + Send>;
+pub type LinkSink = Box<dyn AsyncWrite + Unpin + Send>;
+pub type LinkSource = Box<dyn AsyncRead + Unpin + Send>;
 
 pub struct ProductProcess {
     child: Child,
-    stdin: Option<TokenSink>,
+    stdin: Option<LinkSink>,
 }
 
 impl ProductProcess {
     pub const TOKEN_REFUSED_WAIT: Duration = Duration::from_secs(2);
     const TOKEN_REFUSED: &'static str = "the product closed its standard input before it took the control token and did not exit; it was stopped";
+    const NO_STDIN: &'static str = "the product has no standard input";
+    const NO_STDOUT: &'static str = "the product has no standard output";
 
-    pub fn spawn(binary: &Path, arguments: &[String]) -> Result<(Child, TokenSink), String> {
+    pub fn spawn(binary: &Path, arguments: &[String]) -> Result<(Child, LinkSink), String> {
         let mut child = Command::new(binary)
             .args(arguments)
             .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .map_err(|error| format!("cannot run {}: {error}", binary.display()))?;
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| String::from("the product has no standard input"))?;
+            .ok_or_else(|| String::from(Self::NO_STDIN))?;
         Ok((child, Box::new(stdin)))
     }
 
     pub async fn start(
         child: Child,
-        mut sink: TokenSink,
+        mut sink: LinkSink,
         token: &ControlToken,
     ) -> Result<Started, String> {
         let written = Self::hand_over(&mut sink, token).await;
@@ -49,7 +53,20 @@ impl ProductProcess {
         status.map_or(ProductExit::failed(), ProductExit::from_status)
     }
 
-    pub fn close_stdin(&mut self) {
+    pub fn take_link(&mut self) -> Result<(LinkSink, LinkSource), String> {
+        let writer = self
+            .stdin
+            .take()
+            .ok_or_else(|| String::from(Self::NO_STDIN))?;
+        let reader = self
+            .child
+            .stdout
+            .take()
+            .ok_or_else(|| String::from(Self::NO_STDOUT))?;
+        Ok((writer, Box::new(reader)))
+    }
+
+    fn close_stdin(&mut self) {
         self.stdin = None;
     }
 
@@ -60,14 +77,14 @@ impl ProductProcess {
         status.map_or(ProductExit::failed(), ProductExit::from_status)
     }
 
-    async fn hand_over(sink: &mut TokenSink, token: &ControlToken) -> io::Result<()> {
+    async fn hand_over(sink: &mut LinkSink, token: &ControlToken) -> io::Result<()> {
         sink.write_all(token.stdin_line().as_bytes()).await?;
         sink.flush().await
     }
 
     async fn after_hand_over(
         child: Child,
-        sink: TokenSink,
+        sink: LinkSink,
         written: io::Result<()>,
     ) -> Result<Started, String> {
         match written {
@@ -124,7 +141,7 @@ mod tests {
     use std::task::{Context, Poll};
     use std::time::{Duration, Instant};
 
-    use tokio::io::AsyncWrite;
+    use tokio::io::{AsyncReadExt as _, AsyncWrite};
     use tokio::process::Child;
 
     use super::ProductProcess;
@@ -175,6 +192,16 @@ mod tests {
         #[cfg(windows)]
         fn exits_with_5() -> Child {
             Self::start("cmd.exe", &["/d", "/c", "exit 5"])
+        }
+
+        #[cfg(unix)]
+        fn prints() -> Child {
+            Self::start("/bin/sh", &["-c", "echo piped"])
+        }
+
+        #[cfg(windows)]
+        fn prints() -> Child {
+            Self::start("cmd.exe", &["/d", "/c", "echo piped"])
         }
 
         #[cfg(unix)]
@@ -243,5 +270,17 @@ mod tests {
             ChildPrograms::is_gone_within_the_wait(pid),
             "the product {pid} is still running"
         );
+    }
+
+    #[tokio::test]
+    async fn the_product_output_is_piped_to_the_launcher() {
+        let mut child = ChildPrograms::prints();
+        let mut output = child.stdout.take().expect("a piped standard output");
+        let mut text = String::new();
+        output
+            .read_to_string(&mut text)
+            .await
+            .expect("read the output");
+        assert_eq!(text.trim_end(), "piped");
     }
 }

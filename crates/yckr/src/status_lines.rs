@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tachyon_contracts::{ProductEvent, ProductHello, ProductState, ProductStatus};
+use tachyon_contracts::{
+    LauncherLineFailure, ProductEvent, ProductHello, ProductState, ProductStatus,
+};
 
 use crate::product_exit::ProductExit;
 use crate::version_line::VersionLine;
@@ -54,10 +56,11 @@ impl StatusLines {
     }
 
     pub fn closed(&mut self) {
-        self.failure(format!(
-            "yckr: {} closed its control connection",
-            self.product
-        ));
+        self.failure(format!("yckr: {} closed its control link", self.product));
+    }
+
+    pub fn broken(&self, failure: &LauncherLineFailure) {
+        self.failure(format!("yckr: {}: {}", self.product, failure.message));
     }
 
     pub fn restart(&self, exit: ProductExit, delay: Duration) {

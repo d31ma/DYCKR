@@ -1,8 +1,10 @@
 # Vyckr Launcher Protocol v1
 
-Status: draft spec (2026-11-30). No program uses it yet. yckr (the launcher)
-and the products KWYCKR (`kwyckr`), KYCKR (`kyckr`) and later BYCKR (`byckr`)
-build on it in step S5.
+Status: draft spec (2026-11-30). On 2026-12-01 the transport changed from a
+loopback TCP connection to the product's standard input and standard output;
+the messages did not change. No released program uses it yet. yckr (the
+launcher) and the products KWYCKR (`kwyckr`), KYCKR (`kyckr`) and later BYCKR
+(`byckr`) build on it.
 
 This protocol connects the **launcher** (`yckr`) to a **product** that the
 launcher started. The launcher uses it to ask the product for its status and
@@ -21,20 +23,28 @@ The key words MUST, MUST NOT, SHOULD and MAY mean what RFC 2119 says.
   `yckr --kw serve|dev|preview|start`, `yckr --k serve`, and the combined form
   `yckr --kw --k start|serve|dev|preview`.
 - Every other command (build, bundle, test, doctor, ...) replaces yckr with the
-  product (exec), so it has no control connection.
-- A product that is started without `--control` MUST behave as before: it opens
-  no control connection.
+  product (exec), so it has no control link.
+- A product that is started without `--control` MUST behave as before: it has
+  no control link, and its standard input and standard output are the user's.
 
 ## 2. Transport
 
-- The launcher listens on a loopback TCP address (`127.0.0.1`, port 0, so the
-  system picks a free port). It passes that address to the product as
-  `--control 127.0.0.1:<port>`. The address is not a secret.
-- The product connects to that address. The product's standard output and
-  standard error stay the user's terminal; the protocol never uses them.
+- The launcher starts the product with its standard input and standard output
+  as pipes, and passes `--control stdio`. Standard error stays the user's
+  terminal.
+- The launcher writes to the product's standard input. The product writes to
+  its standard output. No socket and no port is opened.
+- The product's standard output carries protocol lines only. Logs, banners and
+  crash messages go to standard error. The product MUST NOT write anything else
+  to standard output, and nothing before `hello`. It SHOULD flush after each
+  line.
 - Each message is one JSON object, encoded in UTF-8, on one line, ended by
-  `\n` (JSON Lines). A message MUST NOT contain a raw line break.
-- One line is at most 65,536 bytes, not counting the `\n`.
+  `\n` (JSON Lines). A message MUST NOT contain a raw line break. A reader
+  accepts `\r\n` as well.
+- One line is at most 65,536 bytes, not counting the line end. When the
+  product's line is longer, the launcher answers `message_too_large`, stops
+  reading the product's standard output, and says so once. The product keeps
+  running, and the launcher can still stop it.
 - Every message has `protocol_version` and `kind`. Unknown fields are not
   allowed (`additionalProperties: false`).
 
@@ -44,19 +54,18 @@ The key words MUST, MUST NOT, SHOULD and MAY mean what RFC 2119 says.
   new token: 32 random bytes, encoded as base64url without padding (43
   characters).
 - The launcher writes the token, followed by `\n`, as the **first line of the
-  product's standard input**. It then keeps standard input open. No other line
-  follows in v1.
+  product's standard input**. The protocol messages from the launcher follow
+  on the same standard input.
 - The product sends the token back in `hello`. The launcher compares it in
   constant time.
 - The token MUST NOT appear on a command line, in the environment, or in any
   log line, by either side. It is valid only for the product start it was made
   for.
-- The launcher accepts exactly one control connection per product start. Any
-  connection whose first line is not a `hello` with the right token gets
-  `bad_token` (or `not_ready` when the first line is not a `hello`), and the
-  launcher closes that connection. It keeps waiting for the right product until
-  the start limit (section 6). After the right `hello`, the launcher accepts no
-  more connections for that product start.
+- The first line on the product's standard output MUST be a `hello` with the
+  right token. Otherwise the launcher answers `bad_token` (`not_ready` when the
+  line is a message other than `hello`, `malformed_message` when it is not
+  JSON), closes the product's standard input, and treats the start as failed.
+  There is no second try for that product start.
 
 ## 4. Start and version check
 
@@ -70,7 +79,7 @@ The key words MUST, MUST NOT, SHOULD and MAY mean what RFC 2119 says.
    - If there is none, the launcher answers `error` with code
      `unsupported_protocol_version`, `request_id` null, and
      `details.supported_versions` set to its own list. It then closes the
-     connection, and treats the start as failed.
+     product's standard input, and treats the start as failed.
 3. After `ready`, every message on both sides MUST carry the agreed
    `protocol_version`. A message with another version is answered with
    `protocol_version_mismatch` and is otherwise ignored.
@@ -111,14 +120,14 @@ All times are in milliseconds and measured by the side that applies them.
 
 | Rule | Limit | What happens |
 | --- | --- | --- |
-| Start: from the product's start to a valid `hello` | 10,000 | The launcher stops the product (section 7) and treats the start as failed. |
+| Start: from the product's start to a valid `hello` | 10,000 | The launcher closes the product's standard input, kills it after `grace_ms` + 1,000 if it is still running, and treats the start as failed. |
 | Status: from the moment the product reads the request | `deadline_ms` (1 to 60,000; the launcher sends 2,000) | The product answers `deadline_exceeded` if it cannot answer in time. |
 | Launcher wait for a status answer | `deadline_ms` | The launcher prints "<product> is not answering status" once, until the product answers again. It changes nothing else: only a process exit counts as a failure. |
 | Poll interval | 5,000 | The launcher sends one `status` request every 5,000 ms, at most one in flight. |
 | Shutdown: from the moment the product reads `shutdown` | `grace_ms` (0 to 60,000; the launcher sends 10,000) | The product takes no new work, reports `stopping`, finishes what it can, and exits with code 0. Standard input closing after `shutdown` does not shorten the grace time. |
 | Launcher wait after `shutdown` | `grace_ms` + 1,000 | The launcher kills the product. |
-| Standard input closes without `shutdown` | 1,000 | The product ends all work and exits with code 0. |
-| Control connection closes | 1,000 | The product treats it like the end of standard input. |
+| Standard input closes without `shutdown` | 1,000 | The product ends all work and exits with code 3. This also happens when the launcher dies, so no product is left behind. |
+| The product's standard output ends | none | The launcher says once that the link closed and sends no more requests. It still watches the process and stops it with `shutdown`. |
 
 ## 7. Launcher rules
 
@@ -135,7 +144,10 @@ All times are in milliseconds and measured by the side that applies them.
   - kyckr is restarted with the same `--port`, so the frontend finds it at the
     same address.
 - **Exit code.** When the product exits by itself and is not restarted, the
-  launcher exits with the product's exit code.
+  launcher exits with the product's exit code. This is also true after a failed
+  start: the launcher waits for the product to exit after it closed its standard
+  input, and uses that exit code. A product that never sent `ready` is not
+  restarted.
 - **Combined form** (`yckr --kw --k <command>`): the launcher starts kyckr
   first, waits for its `ready` event, and then starts kwyckr. It supervises
   both as above. When kwyckr exits, the launcher stops kyckr and exits with
@@ -148,7 +160,7 @@ All times are in milliseconds and measured by the side that applies them.
 | --- | --- | --- |
 | `unsupported_protocol_version` | `hello` has no version in common with the launcher | false |
 | `protocol_version_mismatch` | a message after `ready` has another `protocol_version` | false |
-| `not_ready` | the first line on a connection is not `hello` | false |
+| `not_ready` | the product's first line is not `hello` | false |
 | `malformed_message` | a line is not JSON or does not match the schema | false |
 | `message_too_large` | a line is longer than 65,536 bytes | false |
 | `unknown_operation` | `operation` is not `status` | false |

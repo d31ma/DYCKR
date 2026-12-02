@@ -1,5 +1,5 @@
 {
-  "description": "The product connects to the control address and says hello with its token; the launcher answers ready.",
+  "description": "The product reads its token from standard input and says hello with it on standard output; the launcher answers ready.",
   "messages": [
     {
       "from": "product",
