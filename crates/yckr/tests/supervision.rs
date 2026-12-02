@@ -216,7 +216,9 @@ fn ctrl_break_stops_a_supervised_product_within_one_grace() {
     const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let sandbox = Sandbox::new("break");
     let mut command = sandbox.command("kw", "kwyckr", "serve", &[]);
-    command.creation_flags(NEW_PROCESS_GROUP);
+    command
+        .creation_flags(NEW_PROCESS_GROUP)
+        .env("YCKR_TEST_WAIT_FOR_CTRL_BREAK", "1");
     let child = command.spawn().expect("start yckr");
     assert!(sandbox.wait_for(|sandbox| sandbox.file("ready").exists()));
     std::thread::sleep(Duration::from_millis(300));

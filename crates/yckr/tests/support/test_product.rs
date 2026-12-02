@@ -38,6 +38,8 @@ impl TestProduct {
     const CTRL_BREAK_FILE: &'static str = "ctrl-break";
     #[cfg(windows)]
     const CTRL_BREAK_WAIT: Duration = Duration::from_secs(2);
+    #[cfg(windows)]
+    const CTRL_BREAK_WAIT_VARIABLE: &'static str = "YCKR_TEST_WAIT_FOR_CTRL_BREAK";
 
     fn from_environment() -> Self {
         let name = Self::own_name();
@@ -301,6 +303,9 @@ impl TestProduct {
 
     #[cfg(windows)]
     fn wait_for_the_ctrl_break_watcher(&self) {
+        if env::var_os(Self::CTRL_BREAK_WAIT_VARIABLE).is_none() {
+            return;
+        }
         let file = self.sandbox.join(Self::CTRL_BREAK_FILE);
         let begun = std::time::Instant::now();
         while !file.exists() && begun.elapsed() < Self::CTRL_BREAK_WAIT {
