@@ -4,7 +4,7 @@ Status: draft spec (2026-11-28). No product uses it yet. KWYCKR, KYCKR and BYCKR
 read it before they build a host or an engine.
 
 This protocol connects a **host** (a product program: KWYCKR, KYCKR or BYCKR) to
-a DYCKR **engine** that runs as a separate helper process. The host starts the
+a YCKR **engine** that runs as a separate helper process. The host starts the
 engine, sends it requests, and reads its answers. `schema.json` defines every
 message. This file defines the rules that a schema cannot check: order, time
 limits and process behavior.

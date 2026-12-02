@@ -1,4 +1,4 @@
-use tachyon_contracts::LauncherFlags;
+use yckr_contracts::LauncherFlags;
 
 pub struct LaunchArguments {
     pub version: Option<String>,

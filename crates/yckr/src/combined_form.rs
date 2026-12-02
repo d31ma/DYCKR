@@ -1,4 +1,4 @@
-use tachyon_contracts::{LauncherCommands, LauncherFlags, LauncherRefusals};
+use yckr_contracts::{LauncherCommands, LauncherFlags, LauncherRefusals};
 
 pub struct CombinedForm;
 

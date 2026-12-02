@@ -39,10 +39,10 @@ function run(command, args) {
 }
 
 async function readFixtures(extension) {
-  const fixture = await readFile(new URL(`crates/dyckr-source/tests/fixtures/behavior/JvmRuntime.${extension}`, JvmTest.root), 'utf8');
-  const queries = await readFile(new URL(`crates/dyckr-source/tests/fixtures/behavior/JvmQueries.${extension}`, JvmTest.root), 'utf8');
-  const configuration = await readFile(new URL(`crates/dyckr-source/tests/fixtures/behavior/JvmConfiguration.${extension}`, JvmTest.root), 'utf8');
-  const validation = await readFile(new URL(`crates/dyckr-source/tests/fixtures/behavior/JvmValidation.${extension}`, JvmTest.root), 'utf8');
+  const fixture = await readFile(new URL(`crates/yckr-source/tests/fixtures/behavior/JvmRuntime.${extension}`, JvmTest.root), 'utf8');
+  const queries = await readFile(new URL(`crates/yckr-source/tests/fixtures/behavior/JvmQueries.${extension}`, JvmTest.root), 'utf8');
+  const configuration = await readFile(new URL(`crates/yckr-source/tests/fixtures/behavior/JvmConfiguration.${extension}`, JvmTest.root), 'utf8');
+  const validation = await readFile(new URL(`crates/yckr-source/tests/fixtures/behavior/JvmValidation.${extension}`, JvmTest.root), 'utf8');
   return { fixture, queries, configuration, validation };
 }
 
@@ -82,7 +82,7 @@ function fillRuntime(template, language) {
 }
 
 async function readBuiltins(language) {
-  const source = await readFile(new URL(`crates/dyckr/src/${language}_builtins.rs`, JvmTest.root), 'utf8');
+  const source = await readFile(new URL(`crates/yckr-core/src/${language}_builtins.rs`, JvmTest.root), 'utf8');
   const literal = source.match(JvmTest.builtinsLiteral);
   assert.ok(literal, `${language}_builtins.rs must declare NONE as one string literal`);
   return JSON.parse(literal[1]);
@@ -104,7 +104,7 @@ async function checkKotlinNative(temporary, sources, runtime) {
 
 async function checkLanguage(temporary, language) {
   const extension = language === 'java' ? 'java' : 'kt';
-  const template = await readFile(new URL(`crates/dyckr-source/src/behavior/polyglot/${language}_runtime.${extension}`, JvmTest.root), 'utf8');
+  const template = await readFile(new URL(`crates/yckr-source/src/behavior/polyglot/${language}_runtime.${extension}`, JvmTest.root), 'utf8');
   const sources = await readFixtures(extension);
   const runtime = fillRuntime(template, language) + await readBuiltins(language);
   const { fixture, queries, configuration, validation } = sources;

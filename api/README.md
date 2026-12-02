@@ -20,6 +20,6 @@ backward-compatible. A breaking change needs all of these:
 - compatibility fixtures;
 - a new major-version directory.
 
-The `tachyon-contracts` crate embeds these files. Its tests check every schema
+The `yckr-contracts` crate embeds these files. Its tests check every schema
 against its meta-schema. They also run both examples through the compiled
 validator.

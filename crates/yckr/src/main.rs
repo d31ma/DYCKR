@@ -42,7 +42,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use tachyon_contracts::LauncherRefusals;
+use yckr_contracts::LauncherRefusals;
 
 use combined_form::CombinedForm;
 use combined_supervisor::CombinedSupervisor;

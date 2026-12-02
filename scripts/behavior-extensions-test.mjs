@@ -9,7 +9,7 @@ class BehaviorExtensionsTest {
   static passed = 0
 }
 
-BehaviorExtensionsTest.runtimeSource = await readFile(new URL('../crates/dyckr-source/src/behavior/runtime.js', import.meta.url), 'utf8')
+BehaviorExtensionsTest.runtimeSource = await readFile(new URL('../crates/yckr-source/src/behavior/runtime.js', import.meta.url), 'utf8')
 BehaviorExtensionsTest.create = vm.runInThisContext(`${BehaviorExtensionsTest.runtimeSource}\n__tachyon_create_behaviors__`)
 async function test(name, action) { await action(); console.log(`ok extension ${++BehaviorExtensionsTest.passed} - ${name}`) }
 

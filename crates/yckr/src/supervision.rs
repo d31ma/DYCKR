@@ -1,4 +1,4 @@
-use tachyon_contracts::LauncherCommands;
+use yckr_contracts::LauncherCommands;
 
 pub struct Supervision;
 

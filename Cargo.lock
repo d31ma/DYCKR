@@ -393,64 +393,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dyckr"
-version = "0.0.0-phase4"
-dependencies = [
- "cap-std",
- "command-group",
- "html5gum",
- "notify",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tachyon-contracts",
- "tachyon-diagnostics",
- "tempfile",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "dyckr-serve"
-version = "0.0.0-phase4"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "dyckr",
- "getrandom 0.4.3",
- "rustix",
- "serde",
- "serde_json",
- "tachyon-contracts",
- "tachyon-diagnostics",
- "tokio",
- "tokio-util",
- "tower-http",
- "windows-permissions",
-]
-
-[[package]]
-name = "dyckr-source"
-version = "0.0.0-phase4"
-dependencies = [
- "brotli",
- "cap-fs-ext",
- "cap-std",
- "dyckr",
- "futures-util",
- "jsonschema",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "tachyon-contracts",
- "tachyon-diagnostics",
- "tachyon-duplication",
- "tempfile",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "email_address"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1727,28 +1669,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tachyon-contracts"
-version = "0.0.0-phase4"
-dependencies = [
- "jsonschema",
- "serde",
- "serde_json",
- "tachyon-diagnostics",
-]
-
-[[package]]
-name = "tachyon-diagnostics"
-version = "0.0.0-phase4"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "tachyon-duplication"
-version = "0.0.0-phase4"
-
-[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2247,9 +2167,89 @@ dependencies = [
  "getrandom 0.4.3",
  "serde_json",
  "sha2 0.10.9",
- "tachyon-contracts",
  "tokio",
  "ureq",
+ "yckr-contracts",
+]
+
+[[package]]
+name = "yckr-contracts"
+version = "0.0.0-phase4"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "yckr-diagnostics",
+]
+
+[[package]]
+name = "yckr-core"
+version = "0.0.0-phase4"
+dependencies = [
+ "cap-std",
+ "command-group",
+ "html5gum",
+ "notify",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "yckr-contracts",
+ "yckr-diagnostics",
+]
+
+[[package]]
+name = "yckr-diagnostics"
+version = "0.0.0-phase4"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "yckr-duplication"
+version = "0.0.0-phase4"
+
+[[package]]
+name = "yckr-serve"
+version = "0.0.0-phase4"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tower-http",
+ "windows-permissions",
+ "yckr-contracts",
+ "yckr-core",
+ "yckr-diagnostics",
+]
+
+[[package]]
+name = "yckr-source"
+version = "0.0.0-phase4"
+dependencies = [
+ "brotli",
+ "cap-fs-ext",
+ "cap-std",
+ "futures-util",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "yckr-contracts",
+ "yckr-core",
+ "yckr-diagnostics",
+ "yckr-duplication",
 ]
 
 [[package]]

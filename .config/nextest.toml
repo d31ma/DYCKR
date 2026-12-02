@@ -1,4 +1,4 @@
-# nextest settings for DYCKR. There are no retries: a test that fails once fails the run.
+# nextest settings for YCKR. There are no retries: a test that fails once fails the run.
 
 [test-groups]
 dotnet = { max-threads = 1 }
@@ -9,7 +9,7 @@ dotnet = { max-threads = 1 }
 # one at a time. The browser HTTP test is #[ignore]; it is listed for runs with --run-ignored.
 [[profile.default.overrides]]
 filter = '''
-package(dyckr-source) & (
+package(yckr-source) & (
     test(=behavior::polyglot::csharp::tests::csharp_json_serializes_without_reflection)
   | test(=behavior::polyglot::csharp::tests::a_tac_service_without_adapters_uses_the_page_storage_host)
   | test(=behavior::polyglot::csharp::tests::csharp_all_annotations_compile_and_execute)

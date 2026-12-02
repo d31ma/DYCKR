@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tachyon_contracts::{
+use yckr_contracts::{
     LauncherLineFailure, ProductEvent, ProductHello, ProductState, ProductStatus,
 };
 

@@ -2,7 +2,7 @@ use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use tachyon_contracts::ControlTokenForm;
+use yckr_contracts::ControlTokenForm;
 
 pub struct ControlToken {
     value: String,
@@ -48,7 +48,7 @@ impl fmt::Debug for ControlToken {
 #[cfg(test)]
 mod tests {
     use super::ControlToken;
-    use tachyon_contracts::ControlTokenForm;
+    use yckr_contracts::ControlTokenForm;
 
     #[test]
     fn a_fresh_token_has_the_token_form_and_is_new_each_time() -> Result<(), String> {

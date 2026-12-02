@@ -3,7 +3,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::time::Instant;
 
-use tachyon_contracts::{
+use yckr_contracts::{
     ControlTokenForm, LauncherError, LauncherErrorCode, LauncherIdentity, LauncherLine,
     LauncherLineFailure, LauncherMessage, LauncherName, LauncherReady, ProductHello,
 };
@@ -233,9 +233,9 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::{Value, json};
-    use tachyon_contracts::{LauncherLine, LauncherMessage};
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream};
     use tokio::time::Instant;
+    use yckr_contracts::{LauncherLine, LauncherMessage};
 
     use super::ControlConnection;
     use crate::control_message::ControlMessage;

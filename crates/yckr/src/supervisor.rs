@@ -1,11 +1,11 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use tachyon_contracts::{
-    LauncherFlags, LauncherMessage, LauncherShutdown, ProductEvent, ProductName, ProductState,
-};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use yckr_contracts::{
+    LauncherFlags, LauncherMessage, LauncherShutdown, ProductEvent, ProductName, ProductState,
+};
 
 use crate::control_connection::ControlConnection;
 use crate::control_message::ControlMessage;
@@ -305,7 +305,7 @@ impl Supervisor {
         }
     }
 
-    fn handle_status(&mut self, answered: bool, status: &tachyon_contracts::ProductStatus) -> bool {
+    fn handle_status(&mut self, answered: bool, status: &yckr_contracts::ProductStatus) -> bool {
         if !answered {
             return false;
         }
@@ -315,7 +315,7 @@ impl Supervisor {
 
     async fn answer_failure(
         connection: &mut ControlConnection,
-        error: &tachyon_contracts::LauncherError,
+        error: &yckr_contracts::LauncherError,
     ) {
         let _ = connection
             .send(&LauncherMessage::Error(error.clone()))

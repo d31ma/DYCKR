@@ -1,0 +1,26 @@
+[package]
+name = "yckr-core"
+version = "0.0.0-phase4"
+edition = "2024"
+rust-version = "1.97.1"
+authors = ["Tachyon Contributors"]
+license = "MIT"
+
+[features]
+json-preserve-order = ["serde_json/preserve_order"]
+
+[dependencies]
+yckr-diagnostics = { path = "../yckr-diagnostics", version = "=0.0.0-phase4" }
+yckr-contracts = { path = "../yckr-contracts", version = "=0.0.0-phase4" }
+command-group = { version = "5.0.1", features = ["with-tokio"] }
+sha2 = "0.10"
+tempfile = "3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+notify = "8.0.0"
+cap-std = "4.0.2"
+url = "2.5.8"
+tokio = { version = "1.53.1", features = ["rt", "io-util", "process", "sync", "time", "macros"] }
+
+[dev-dependencies]
+html5gum = { version = "0.8.4", default-features = false }

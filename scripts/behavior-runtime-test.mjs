@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import vm from 'node:vm'
 
 class BehaviorRuntimeTest {
-  static runtimePath = new URL('../crates/dyckr-source/src/behavior/runtime.js', import.meta.url)
+  static runtimePath = new URL('../crates/yckr-source/src/behavior/runtime.js', import.meta.url)
   static runtimeSource = null
   static createBehaviors = null
   static moduleId = 'a'.repeat(64)

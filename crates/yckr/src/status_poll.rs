@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use tachyon_contracts::{LauncherLine, LauncherRequest};
 use tokio::time::Instant;
+use yckr_contracts::{LauncherLine, LauncherRequest};
 
 pub struct StatusPoll {
     next: u32,

@@ -1,4 +1,4 @@
-use tachyon_contracts::{LauncherLineFailure, LauncherMessage};
+use yckr_contracts::{LauncherLineFailure, LauncherMessage};
 
 pub enum ControlMessage {
     Message(LauncherMessage),
