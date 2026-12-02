@@ -74,7 +74,7 @@ impl CppYonStores {
 
     fn no_setup(path: &Path, at: usize, store: &str, setup: &str) -> Failure {
         CppFailure::coded(
-            CppYonController::CODE,
+            Failure::yckr_code(CppYonController::CODE),
             path,
             at,
             &format!(

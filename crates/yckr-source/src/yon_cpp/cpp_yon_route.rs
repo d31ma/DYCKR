@@ -107,7 +107,7 @@ impl<'a> CppYonRoute<'a> {
 
     pub fn failure(&self, message: &str) -> Failure {
         CppFailure::coded(
-            CppYonController::CODE,
+            Failure::yckr_code(CppYonController::CODE),
             self.path,
             self.member.name_at,
             message,

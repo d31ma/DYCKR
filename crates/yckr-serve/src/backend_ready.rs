@@ -69,12 +69,12 @@ mod tests {
     fn a_failure_line_carries_the_same_failure_and_nothing_else_reads_as_one() {
         let failure = Failure::new(vec![
             diagnostic(
-                2101,
+                Failure::yckr_code(2101),
                 "Handler does not compile.",
                 Some(String::from("Fix it.")),
                 None,
             ),
-            diagnostic(2102, "Second problem.", None, None),
+            diagnostic(Failure::yckr_code(2102), "Second problem.", None, None),
         ]);
         let line = BackendReady::failed_line(&failure);
         assert!(line.starts_with("tachyon-backend-failed {"), "{line}");

@@ -212,7 +212,7 @@ mod tests {
             "tachyon-app://bundle",
         ] {
             let text = checked(origin).expect_err(origin).to_string();
-            assert!(text.contains("TY1601"), "{text}");
+            assert!(text.contains("YC1601"), "{text}");
             assert!(text.contains("tac.yon.origin"), "{text}");
         }
     }
@@ -290,7 +290,7 @@ mod tests {
             ),
         ] {
             let text = named(origins, hosts).expect_err(origins).to_string();
-            assert!(text.contains("TY1601"), "{text}");
+            assert!(text.contains("YC1601"), "{text}");
             assert!(text.contains(expected), "{origins}: {text}");
         }
     }

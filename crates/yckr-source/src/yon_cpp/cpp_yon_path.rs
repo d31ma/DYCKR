@@ -29,6 +29,11 @@ impl CppYonPath {
         let message = format!(
             "[[{name}]] takes one path in quotes, for example [[{name}(\"/orders\")]]. The path says which URL the code answers"
         );
-        CppFailure::coded(CppYonController::CODE, path, marker.at, &message)
+        CppFailure::coded(
+            Failure::yckr_code(CppYonController::CODE),
+            path,
+            marker.at,
+            &message,
+        )
     }
 }

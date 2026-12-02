@@ -192,7 +192,9 @@ impl CppBehaviors {
             .then_some(())
             .ok_or_else(|| {
                 written.coded_failure(
-                    yckr_core::cpp_failure::CppFailure::UNREADABLE,
+                    yckr_core::failure::Failure::yckr_code(
+                        yckr_core::cpp_failure::CppFailure::UNREADABLE,
+                    ),
                     member.name_at,
                     Self::SHAPES[shape],
                 )

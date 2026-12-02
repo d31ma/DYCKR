@@ -108,7 +108,7 @@ pub fn reject_renamed_annotations(path: &Path, source: &str) -> Result<(), Failu
         let portable = path.to_string_lossy().replace('\\', "/");
         if let Some(message) = crate::behavior::RenamedAnnotation::message(name) {
             return Err(Failure::one(diagnostic(
-                1308,
+                Failure::yckr_code(1308),
                 message,
                 Some(String::from(
                     "Tachyon annotations have plain English names (ADR 0047). `ty migrate fix --write` renames them in every language.",
@@ -118,7 +118,7 @@ pub fn reject_renamed_annotations(path: &Path, source: &str) -> Result<(), Failu
         }
         if let Some(message) = crate::behavior::RoutingRename::message(name) {
             return Err(Failure::one(diagnostic(
-                1308,
+                Failure::yckr_code(1308),
                 message,
                 Some(String::from(
                     "Routes and HTTP clients use annotation names close to Spring, and each one is explained in plain words (ADR 0048). `ty migrate fix --write` converts the old forms in every language.",
@@ -162,7 +162,7 @@ impl RenamedFolder {
         };
         let portable = path.to_string_lossy().replace('\\', "/");
         Err(Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             format!(
                 "'{portable}' is inside {realm}/{folder}, which was renamed to {realm}/{new_folder}"
             ),
@@ -215,7 +215,7 @@ impl RetiredRoutes {
 
     fn failure(portable: &str, message: String, help: &str) -> Failure {
         Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             message,
             Some(String::from(help)),
             source_span(portable, 0, 0),
@@ -232,7 +232,7 @@ pub fn reject_reserved_folder(path: &Path) -> Result<(), Failure> {
     }
     let portable = path.to_string_lossy().replace('\\', "/");
     Err(Failure::one(diagnostic(
-        1310,
+        Failure::yckr_code(1310),
         format!(
             "'{portable}' is inside server/gateways, which Tachyon reserves for generated gateway units"
         ),
@@ -397,7 +397,7 @@ impl<'a> Input<'a> {
     fn failure(&self, at: usize, message: impl Into<String>, help: impl Into<String>) -> Failure {
         let path = self.path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             message,
             Some(help.into()),
             source_span(&path, at, (at + 1).min(self.source.len())),

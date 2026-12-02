@@ -8,7 +8,7 @@ use crate::failure::Failure;
 pub fn client_failure(path: &Path, source: &str) -> Failure {
     let at = crate::model_schema::marker_offset(path, source).unwrap_or(0);
     Failure::one(crate::failure::diagnostic(
-            1310, "This client model schema needs its Tac metadata adapter",
+            Failure::yckr_code(1310), "This client model schema needs its Tac metadata adapter",
             Some("Plain client models remain supported. Tac reads schema models in JavaScript, TypeScript, Python, Java, C#, F#, Rust, Swift, Kotlin, Go, Dart, Ruby and Lua (ADR0092).".to_owned()),
             crate::failure::source_span(&path.to_string_lossy(), at, at + 1),
         ))
@@ -43,7 +43,7 @@ pub fn require_schema(
         .find(|marker| !crate::schema_marker_names::NAMES.contains(&marker.name.as_str()));
     refused.map_or(Ok(()), |marker| {
         Err(crate::failure::Failure::one(crate::failure::diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             "A model carries only declarative settings and validation metadata",
             Some("Move behavior and role annotations into the appropriate role folder.".to_owned()),
             crate::failure::source_span(

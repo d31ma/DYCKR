@@ -98,7 +98,7 @@ impl FsharpYon {
     pub(super) fn failure(source: &Path, message: &str) -> Failure {
         let portable = source.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             message,
             None,
             source_span(&portable, 0, 0),

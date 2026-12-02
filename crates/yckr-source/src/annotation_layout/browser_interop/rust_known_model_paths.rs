@@ -66,7 +66,7 @@ impl RustKnownModelPaths {
     fn failure(root: &Path, message: String) -> Failure {
         let file = root.join(Self::REALM).join("models");
         Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             message,
             None,
             source_span(&file.to_string_lossy(), 0, 1),

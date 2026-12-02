@@ -69,7 +69,7 @@ impl RouteGraph {
 
     fn claimed_twice(route: &str, existing: &ViewSource, view: &ViewSource) -> Failure {
         Failure::one(diagnostic(
-            1003,
+            Failure::yckr_code(1003),
             format!(
                 "Route '{}' is claimed by both '{}' and '{}'.",
                 route, existing.source_path, view.source_path

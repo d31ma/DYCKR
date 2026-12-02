@@ -65,7 +65,7 @@ impl AuthoredDomGuard {
     fn failure(path: &Path, start: usize, end: usize, message: &str) -> Failure {
         let portable = path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(Self::HELP.to_owned()),
             source_span(&portable, start, end),

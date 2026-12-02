@@ -19,7 +19,7 @@ pub fn failure(path: &Path, at: usize, message: impl Into<String>) -> Failure {
     let help = "Use own-line OnEvent, OnStart and OnStop annotations on named instance members, and @Needs on a field named after the resource it takes.";
     let span = crate::failure::source_span(&path.to_string_lossy(), at, at.saturating_add(1));
     Failure::one(crate::failure::diagnostic(
-        1308,
+        Failure::yckr_code(1308),
         message,
         Some(help.into()),
         span,

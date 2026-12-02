@@ -207,7 +207,7 @@ impl CppYonGraph {
 
     fn missing(path: &Path, at: usize, needed: &str) -> Failure {
         CppFailure::coded(
-            CppYonController::CODE,
+            Failure::yckr_code(CppYonController::CODE),
             path,
             at,
             &format!(
@@ -257,7 +257,7 @@ impl CppYonGraph {
 
     fn captured(singleton: &CppYonProvider, needed: &str) -> Failure {
         CppFailure::coded(
-            CppYonController::CODE,
+            Failure::yckr_code(CppYonController::CODE),
             &singleton.path,
             singleton.at,
             &format!(
@@ -279,7 +279,7 @@ impl CppYonGraph {
         let refused = transient.filter(|_| hooked);
         refused.map_or(Ok(()), |provider| {
             Err(CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 &provider.path,
                 provider.at,
                 Self::TRANSIENT_EVENTS,

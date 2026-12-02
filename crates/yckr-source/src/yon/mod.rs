@@ -63,7 +63,7 @@ pub fn lower_with_routes(
     let Some(parsed) = parsed else {
         if event_module.is_some() {
             return Err(Failure::one(diagnostic(
-                2015,
+                Failure::yckr_code(2015),
                 "Yon local events and lifecycle hooks require managed provider roles",
                 None,
                 None,
@@ -199,7 +199,7 @@ fn lower_plan(
 fn lowering_failure(source: &Path, contents: &str, message: &str) -> Failure {
     let portable = source.to_string_lossy().replace('\\', "/");
     Failure::one(diagnostic(
-        2015,
+        Failure::yckr_code(2015),
         format!("Cannot lower Yon annotations in '{portable}': {message}"),
         Some(String::from(
             "See docs/YON_ANNOTATIONS.md for supported declaration forms.",

@@ -95,7 +95,7 @@ pub trait AnnotationRulesExt {
         let portable = path.to_string_lossy().replace('\\', "/");
         let line = source[..at.min(source.len())].matches('\n').count() + 1;
         Failure::one(diagnostic(
-            code,
+            Failure::yckr_code(code),
             format!("{} ({portable}:{line})", message.trim_end_matches('.')),
             Some(String::from(
                 "Each annotation checks the class, method, field or parameter it is written on (ADR 0056). docs/BEHAVIOR_ANNOTATIONS.md lists where each one goes.",

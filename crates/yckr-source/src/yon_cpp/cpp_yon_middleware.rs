@@ -60,7 +60,7 @@ impl CppYonMiddleware {
         .find(|(passed, _)| !passed);
         problem.map_or(Ok(()), |(_, message)| {
             Err(CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 path,
                 class.name_at,
                 message,
@@ -103,7 +103,7 @@ impl CppYonMiddleware {
         .find(|(passed, _)| !passed);
         refused.map_or(Ok(()), |(_, message)| {
             Err(CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 path,
                 member.name_at,
                 message,

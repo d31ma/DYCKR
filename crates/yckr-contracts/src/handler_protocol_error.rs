@@ -12,7 +12,7 @@ pub struct HandlerProtocolError {
 }
 
 impl HandlerProtocolError {
-    pub const CHECK_REJECTED: &'static str = "TY2205";
+    pub const CHECK_REJECTED: &'static str = "KY2205";
     pub const CHECK_REJECTED_MESSAGE: &'static str = "Input breaks a Checked rule.";
 
     #[must_use]

@@ -35,7 +35,7 @@ impl NativeModuleVendor {
 
     pub fn failure(path: &str, message: String) -> Failure {
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(String::from(Self::HELP)),
             source_span(path, 0, 0),

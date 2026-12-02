@@ -96,7 +96,7 @@ fn a_gateway_parameter_must_be_a_behavior_value() {
         )
         .expect_err("typed parameter");
     let message = failure.to_string();
-    assert!(message.contains("TY1312"), "{message}");
+    assert!(message.contains("YC1312"), "{message}");
     assert!(
         message.contains("must take BehaviorValue parameters"),
         "{message}"

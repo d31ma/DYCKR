@@ -102,7 +102,7 @@ impl ImportBoundary {
         let portable = path.to_string_lossy().replace('\\', "/");
         let imported = target.to_string_lossy().replace('\\', "/");
         Some(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             format!(
                 "'{portable}' imports '{imported}', a file of the {} realm",
                 other.1

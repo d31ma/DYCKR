@@ -109,7 +109,7 @@ impl<'a> DelegateBase<'a> {
         );
         let end = (field.at + field.name.len()).min(source.len());
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(Self::HELP.to_owned()),
             source_span(&portable, field.at, end),

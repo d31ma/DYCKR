@@ -345,7 +345,7 @@ fn lower_source(
 ) -> Result<Option<String>, Failure> {
     if source.len() > 16 * 1024 * 1024 {
         return Err(Failure::one(diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             "Source exceeds the 16 MiB project capture limit",
             None,
             None,
@@ -2830,7 +2830,7 @@ mod tests {
                 let failure = lower(Path::new(path), source, environment)
                     .expect_err("the import is refused")
                     .to_string();
-                assert!(failure.contains("TY1308"), "{failure}");
+                assert!(failure.contains("YC1308"), "{failure}");
                 assert!(
                     failure.contains(&format!(
                         "{path}:1: Tachyon annotations and types are global; delete this import"

@@ -82,7 +82,7 @@ impl ServiceRoles {
     ) -> Result<(), crate::failure::Failure> {
         if let Some(at) = self.explicit_prototype {
             return Err(crate::failure::Failure::one(crate::failure::diagnostic(
-                1406,
+                crate::failure::Failure::yckr_code(1406),
                 "Explicit prototype lifetime on a native Rust dependency is not supported yet.",
                 Some(String::from(
                     "The current typed native graph shares Arc providers within one owner. Prototype overrides need separate provider instances and lifecycle registration; remove the override only if owner-local sharing is the intended contract.",

@@ -89,7 +89,7 @@ impl CppModel {
             .filter(|_| [server, missing] == [true, true])
             .map_or(Ok(()), |marker| {
                 Err(CppFailure::coded(
-                    Self::MISSING_ACCESS_CODE,
+                    Failure::yckr_code(Self::MISSING_ACCESS_CODE),
                     relative,
                     marker.at,
                     Self::MISSING_ACCESS,

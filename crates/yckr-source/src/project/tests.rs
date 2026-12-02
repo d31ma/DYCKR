@@ -156,7 +156,7 @@ fn a_scheduled_worker_must_exist_in_the_captured_server_snapshot() {
     );
 
     let rendered = discovery_error(root.path());
-    assert!(rendered.contains("TY2001"), "{rendered}");
+    assert!(rendered.contains("YC2001"), "{rendered}");
     assert!(rendered.contains("server/workers/missing.py"), "{rendered}");
 }
 
@@ -171,7 +171,7 @@ fn a_symlinked_root_middleware_is_rejected_without_following_it() {
     symlink(outside.path(), root.path().join("middleware.py")).expect("middleware link");
 
     let rendered = discovery_error(root.path());
-    assert!(rendered.contains("TY1004"), "{rendered}");
+    assert!(rendered.contains("YC1004"), "{rendered}");
     assert!(rendered.contains("middleware.py"), "{rendered}");
     assert!(!rendered.contains("Handler"), "link target was read");
 }
@@ -192,11 +192,11 @@ fn a_source_root_blocked_by_a_file_is_found_on_every_platform() {
 #[test]
 fn invalid_static_segments_are_rejected() {
     for (segment, code) in [
-        ("Not-Lower", "TY1005"),
-        ("-start", "TY1005"),
-        ("end-", "TY1005"),
-        ("two--hyphens", "TY1005"),
-        ("café", "TY1005"),
+        ("Not-Lower", "YC1005"),
+        ("-start", "YC1005"),
+        ("end-", "YC1005"),
+        ("two--hyphens", "YC1005"),
+        ("café", "YC1005"),
     ] {
         let root = tempfile::tempdir().expect("project");
         write_file(
@@ -212,15 +212,15 @@ fn invalid_static_segments_are_rejected() {
 fn missing_invalid_and_empty_roots_have_stable_diagnostics() {
     let root = tempfile::tempdir().expect("workspace");
     let missing = root.path().join("missing");
-    assert!(discovery_error(&missing).contains("TY1001"));
+    assert!(discovery_error(&missing).contains("YC1001"));
 
     let file = root.path().join("file");
     fs::write(&file, "not a directory").expect("file");
-    assert!(discovery_error(&file).contains("TY1001"));
-    assert!(discovery_error(root.path()).contains("TY1002"));
+    assert!(discovery_error(&file).contains("YC1001"));
+    assert!(discovery_error(root.path()).contains("YC1002"));
 
     fs::write(root.path().join("client"), "not a directory").expect("source root file");
-    assert!(discovery_error(root.path()).contains("TY1001"));
+    assert!(discovery_error(root.path()).contains("YC1001"));
 }
 
 #[cfg(unix)]
@@ -233,7 +233,7 @@ fn symlinked_sources_are_rejected() {
     fs::write(&outside, "<main>Outside</main>").expect("outside source");
     fs::create_dir_all(root.path().join("client/pages")).expect("source root");
     symlink(&outside, root.path().join("client/pages/tac.html")).expect("symlink");
-    assert!(discovery_error(root.path()).contains("TY1004"));
+    assert!(discovery_error(root.path()).contains("YC1004"));
 }
 
 #[cfg(unix)]
@@ -252,7 +252,7 @@ fn layer_discovery_rejects_external_and_cyclic_links_without_following_them() {
         symlink(&layer_root, layer_root.join("cycle")).expect("cyclic link");
 
         let rendered = discovery_error(root.path());
-        assert!(rendered.contains("TY1004"), "{layer}: {rendered}");
+        assert!(rendered.contains("YC1004"), "{layer}: {rendered}");
         assert!(rendered.contains(&format!("server/{layer}/cycle")));
         assert!(rendered.contains(&format!("server/{layer}/external")));
         assert!(!rendered.contains("source.py"), "link target was traversed");
@@ -333,7 +333,7 @@ fn retired_route_files_are_refused_with_their_new_place() {
         let root = project_with_home_page("<main>Tac</main>");
         write_file(root.path(), relative, "export class Handler {}");
         let error = discovery_error(root.path());
-        assert!(error.contains("TY1310"), "{relative}: {error}");
+        assert!(error.contains("YC1310"), "{relative}: {error}");
         assert!(error.contains(expected), "{relative}: {error}");
     }
 }
@@ -348,7 +348,7 @@ fn yon_html_is_refused_outside_the_retired_routes_folder() {
         let root = project_with_home_page("<main>Tac</main>");
         write_file(root.path(), relative, "<main>Yon</main>");
         let error = discovery_error(root.path());
-        assert!(error.contains("TY1008"), "{relative}: {error}");
+        assert!(error.contains("YC1008"), "{relative}: {error}");
         assert!(
             error.contains("Content-Type: text/html"),
             "{relative}: {error}"
@@ -409,7 +409,7 @@ fn invalid_dynamic_segments_fail_closed() {
             .err()
             .unwrap_or_else(|| panic!("{path} was accepted"));
         assert!(
-            error.to_string().contains("TY1006") || error.to_string().contains("TY1005"),
+            error.to_string().contains("YC1006") || error.to_string().contains("YC1005"),
             "{path}: {error}"
         );
     }

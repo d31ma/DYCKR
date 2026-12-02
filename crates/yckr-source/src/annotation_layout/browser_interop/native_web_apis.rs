@@ -103,7 +103,7 @@ impl NativeWebApis {
         );
         let file = path.to_string_lossy().replace('\\', "/");
         diagnostic(
-            BrowserInteropCheck::CODE,
+            Failure::yckr_code(BrowserInteropCheck::CODE),
             message,
             Some(String::from(Self::HELP)),
             source_span(&file, range.start, range.end),

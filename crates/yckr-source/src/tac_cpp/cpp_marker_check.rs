@@ -166,7 +166,12 @@ impl<'a> CppMarkerCheck<'a> {
             .then(|| placed.problem(CppSource::EXTENSION, self.realm))
             .flatten();
         problem.map_or(Ok(()), |(code, message)| {
-            Err(CppFailure::coded(code, self.path, marker.at, &message))
+            Err(CppFailure::coded(
+                Failure::yckr_code(code),
+                self.path,
+                marker.at,
+                &message,
+            ))
         })
     }
 

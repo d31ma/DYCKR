@@ -17,7 +17,7 @@ impl DelegateRefusal<'_> {
         let portable = self.path.to_string_lossy().replace('\\', "/");
         let end = (start + length).min(self.source.len());
         Failure::one(diagnostic(
-            code,
+            Failure::yckr_code(code),
             message,
             Some(help),
             source_span(&portable, start, end),

@@ -137,7 +137,7 @@ fn clean_at(root: PathBuf) -> Result<CacheStatus, Failure> {
 
 fn cache_failure(message: String) -> Failure {
     Failure::one(diagnostic(
-        1503,
+        Failure::yckr_code(1503),
         message,
         Some(String::from(
             "Check the directory's permissions, or set TAC_CACHE_DIR to a writable location.",

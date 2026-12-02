@@ -1,5 +1,6 @@
 use crate::failure::{Failure, diagnostic, source_span};
 use std::path::Path;
+use yckr_diagnostics::DiagnosticCode;
 
 pub struct Input<'a> {
     pub path: &'a Path,
@@ -18,10 +19,15 @@ impl Input<'_> {
     }
 
     pub fn failure(&self, at: usize, message: impl Into<String>) -> Failure {
-        self.coded_failure(1308, at, message)
+        self.coded_failure(Failure::yckr_code(1308), at, message)
     }
 
-    pub fn coded_failure(&self, code: u16, at: usize, message: impl Into<String>) -> Failure {
+    pub fn coded_failure(
+        &self,
+        code: DiagnosticCode,
+        at: usize,
+        message: impl Into<String>,
+    ) -> Failure {
         Failure::one(diagnostic(
             code,
             message,

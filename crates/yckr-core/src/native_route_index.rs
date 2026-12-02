@@ -26,7 +26,7 @@ impl NativeRouteIndex {
             }
         }
         Err(Failure::one(diagnostic(
-            1601,
+            Failure::yckr_code(1601),
             format!("Native entry route '{entry_route}' has no document to open."),
             Some(String::from(
                 "Point start_url in client/manifest.json at a route with a \

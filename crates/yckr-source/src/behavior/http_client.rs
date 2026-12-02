@@ -137,7 +137,7 @@ impl<'a> SourceText<'a> {
     fn failure(&self, at: usize, message: impl Into<String>) -> Failure {
         let portable = self.path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             message,
             Some(String::from(
                 "@HTTPClient(\"/api/orders\") on a class says where its requests go. @GetRequest, @PostRequest, @PutRequest, @PatchRequest and @DeleteRequest on a method send that request. See docs/BEHAVIOR_ANNOTATIONS.md.",

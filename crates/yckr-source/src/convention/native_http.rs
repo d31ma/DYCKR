@@ -56,7 +56,7 @@ impl NativeHttp {
         let portable = source.to_string_lossy().replace('\\', "/");
         let end = start + name.len();
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             format!("'{portable}' uses {name}, which Tachyon removed."),
             Some(Self::advice(&YonConvention::extension(source), name)),
             source_span(&portable, start, end),

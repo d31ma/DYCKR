@@ -198,7 +198,7 @@ impl Topics {
         let portable = path.to_string_lossy().replace('\\', "/");
         let line = source[..at.min(source.len())].matches('\n').count() + 1;
         Failure::one(diagnostic(
-            code,
+            Failure::yckr_code(code),
             format!("{message} ({portable}:{line})"),
             Some(String::from(help)),
             source_span(&portable, at, (at + 1).min(source.len())),

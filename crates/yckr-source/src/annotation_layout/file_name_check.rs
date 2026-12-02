@@ -142,7 +142,7 @@ impl<'a> FileNameCheck<'a> {
     fn failure(&self, message: String, help: String) -> Failure {
         let file = self.path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(help),
             source_span(&file, 0, 0),

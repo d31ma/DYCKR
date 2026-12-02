@@ -24,7 +24,7 @@ impl RustNativeLibraries {
     fn require_successful_compilation(output: &ToolOutput) -> Result<(), Failure> {
         if !output.status.success() {
             return Err(native_tool_failure(
-                1605,
+                Failure::yckr_code(1605),
                 "The Rust compilation failed; its static library requirements cannot be used.",
             ));
         }
@@ -105,7 +105,7 @@ impl RustNativeLibraries {
 
     fn missing() -> Failure {
         native_tool_failure(
-            1605,
+            Failure::yckr_code(1605),
             "Rust did not report the native libraries required by its static companion. \
              The macOS host cannot safely link this archive.",
         )
@@ -113,7 +113,7 @@ impl RustNativeLibraries {
 
     fn invalid() -> Failure {
         native_tool_failure(
-            1605,
+            Failure::yckr_code(1605),
             "Rust reported ambiguous or unsupported native static library arguments. \
              Expected -l<library> or -framework <name> arguments.",
         )

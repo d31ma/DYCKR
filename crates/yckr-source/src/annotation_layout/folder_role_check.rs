@@ -136,7 +136,7 @@ impl FolderRoleCheck {
         let native = Self::native_package_help(input.extension);
         let at = Self::declaration_at(input);
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             format!(
                 "'{portable}' declares concrete code in {realm}/{folder} without its required `{expected}` marker.{unsupported}"
             ),

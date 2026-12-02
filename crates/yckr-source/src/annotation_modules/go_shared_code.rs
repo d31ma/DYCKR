@@ -61,7 +61,7 @@ impl GoSharedCode {
 
     fn failure(portable: &str, message: String) -> Failure {
         Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             message,
             Some(String::from(Self::HELP)),
             source_span(portable, 0, 0),

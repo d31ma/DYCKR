@@ -22,7 +22,7 @@ impl CppYonGateway {
         let misplaced = Self::members(class).next().filter(|_| !remote);
         misplaced.map_or(Ok(()), |member| {
             Err(CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 path,
                 member.name_at,
                 Self::OUTSIDE,

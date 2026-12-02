@@ -1,7 +1,9 @@
 use crate::portable_path::PortablePath;
 use std::fmt;
 use std::path::Path;
-use yckr_diagnostics::{Diagnostic, DiagnosticCode, DiagnosticReport, Severity, SourceSpan};
+use yckr_diagnostics::{
+    Diagnostic, DiagnosticCode, DiagnosticReport, Product, Severity, SourceSpan,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Failure {
@@ -25,6 +27,11 @@ impl Failure {
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
+    }
+
+    #[must_use]
+    pub fn yckr_code(number: u16) -> DiagnosticCode {
+        Product::Yckr.code(number).unwrap_or_else(|| unreachable!())
     }
 
     #[must_use]
@@ -64,12 +71,11 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 pub fn diagnostic(
-    number: u16,
+    code: DiagnosticCode,
     message: impl Into<String>,
     help: Option<String>,
     span: Option<SourceSpan>,
 ) -> Diagnostic {
-    let code = DiagnosticCode::from_number(number).unwrap_or_else(|| unreachable!());
     Diagnostic {
         code,
         severity: Severity::Error,
@@ -102,12 +108,12 @@ mod tests {
     #[test]
     fn failures_have_human_and_machine_presentations() {
         let failure = Failure::one(diagnostic(
-            1002,
+            Failure::yckr_code(1002),
             "No view source was found.",
             Some(String::from("Add client/pages/tac.html.")),
             None,
         ));
-        assert!(failure.to_string().contains("error[TY1002]"));
+        assert!(failure.to_string().contains("error[YC1002]"));
         assert_eq!(failure.report().contract_version, 2);
         assert_eq!(failure.diagnostics().len(), 1);
     }
@@ -116,7 +122,7 @@ mod tests {
     fn multiple_diagnostics_render_spans_and_separation() {
         let failure = Failure::new(vec![
             Diagnostic {
-                code: "TY1001".parse().unwrap_or_else(|_| unreachable!()),
+                code: "YC1001".parse().unwrap_or_else(|_| unreachable!()),
                 severity: Severity::Warning,
                 message: String::from("First"),
                 help: None,
@@ -126,7 +132,7 @@ mod tests {
                 ],
             },
             Diagnostic {
-                code: "TY1002".parse().unwrap_or_else(|_| unreachable!()),
+                code: "YC1002".parse().unwrap_or_else(|_| unreachable!()),
                 severity: Severity::Information,
                 message: String::from("Second"),
                 help: Some(String::from("Continue.")),
@@ -134,9 +140,9 @@ mod tests {
             },
         ]);
         let rendered = failure.to_string();
-        assert!(rendered.contains("warning[TY1001]"));
+        assert!(rendered.contains("warning[YC1001]"));
         assert!(rendered.contains("client/pages/tac.html:1..4"));
-        assert!(rendered.contains("\n\ninformation[TY1002]"));
+        assert!(rendered.contains("\n\ninformation[YC1002]"));
     }
 
     #[test]

@@ -189,7 +189,7 @@ impl<'a> ModelFile<'a> {
         let path = self.path.to_string_lossy().replace('\\', "/");
         let end = (at + 1).min(self.source.len());
         Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             message,
             Some(help),
             source_span(&path, at, end),

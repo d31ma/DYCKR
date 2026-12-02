@@ -46,7 +46,7 @@ impl UtilityLayout {
             .to_string_lossy()
             .replace('\\', "/");
         Failure::one(yckr_core::failure::diagnostic(
-            Self::FOLDER_CODE,
+            Failure::yckr_code(Self::FOLDER_CODE),
             format!(
                 "'{portable}' is inside client/utils; Tac utility classes live only in client/shared/utils"
             ),

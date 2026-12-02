@@ -86,7 +86,7 @@ impl MigrationReport {
             return None;
         }
         Some(Failure::one(diagnostic(
-            1702,
+            Failure::yckr_code(1702),
             format!(
                 "{} construct(s) have no equivalent in this implementation.",
                 self.unsupported

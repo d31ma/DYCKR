@@ -45,7 +45,7 @@ pub fn validate_markers(path: &Path, source: &str, code: &str) -> Result<(), Fai
 
 fn marker_failure(path: &Path, source: &str, at: usize, message: impl Into<String>) -> Failure {
     Failure::one(crate::failure::diagnostic(
-        1308,
+        Failure::yckr_code(1308),
         message,
         Some(String::from(
             "Write each Go annotation as `// @Name` on its own line before the declaration.",
@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(files[1].path, "client/delegates/StepDelegate.go");
         let marker = program.find("@Delegate").expect("marker");
         let failure = Failure::one(crate::failure::diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             "refused",
             None,
             crate::failure::source_span("client/services/TallyService.go", marker, marker + 1),

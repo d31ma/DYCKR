@@ -164,7 +164,7 @@ impl HandlerCheck {
 
     fn unreadable_source_failure(portable: &str, contents: &str, message: &str) -> Failure {
         Failure::one(diagnostic(
-            2004,
+            Failure::yckr_code(2004),
             format!("Cannot read Yon source '{portable}': {message}."),
             Some(String::from(
                 "Close the string or comment before running the handler.",
@@ -175,7 +175,7 @@ impl HandlerCheck {
 
     fn handler_failure(portable: &str, contents: &str, message: String, help: &str) -> Failure {
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             message,
             Some(String::from(help)),
             source_span(portable, 0, contents.len()),

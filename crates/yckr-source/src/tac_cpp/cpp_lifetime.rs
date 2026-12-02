@@ -164,7 +164,7 @@ impl CppLifetime {
             .find(|member| Self::may_be_empty(member));
         empty.map_or(Ok(()), |member| {
             Err(CppFailure::coded(
-                1331,
+                Failure::yckr_code(1331),
                 path,
                 member.name_at,
                 Self::NEVER_EMPTY,

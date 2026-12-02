@@ -108,7 +108,7 @@ impl RecordedCalls {
 
     fn write_failure(path: &Path, error: &std::io::Error) -> Failure {
         Failure::one(diagnostic(
-            Self::WRITE_FAILURE,
+            Failure::yckr_code(Self::WRITE_FAILURE),
             format!(
                 "Cannot write the recorded test calls to {}: {error}",
                 path.display()

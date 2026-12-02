@@ -777,7 +777,7 @@ fn the_layout_gate_runs_the_rules_for_every_file() {
     )
     .expect_err("Cached on a field");
     let diagnostic = &failure.diagnostics()[0];
-    assert_eq!(diagnostic.code.to_string(), "TY1308");
+    assert_eq!(diagnostic.code.to_string(), "YC1308");
     assert!(
         diagnostic
             .message

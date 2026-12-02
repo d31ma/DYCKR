@@ -80,7 +80,7 @@ impl<'a> OneModelCheck<'a> {
             Self::RULE
         );
         Failure::one(diagnostic(
-            FileNameCheck::CODE,
+            Failure::yckr_code(FileNameCheck::CODE),
             message,
             Some(help),
             source_span(&file, second.start, second.start + 1),

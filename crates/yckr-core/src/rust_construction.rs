@@ -513,7 +513,7 @@ impl RustConstruction {
 
     fn failure(&self, name: &str, reason: &str) -> Failure {
         Failure::one(diagnostic(
-            1406,
+            Failure::yckr_code(1406),
             format!("Native Rust provider '{name}' {reason}."),
             Some(String::from(
                 "Use a same-source typed provider with fn new() -> Self, typed provider constructor arguments, or a type-specific Default implementation.",
@@ -532,7 +532,7 @@ mod tests {
     fn assert_constructor_failure(failure: &Failure, path: &str, message: &str) {
         assert_eq!(failure.diagnostics().len(), 1, "{failure}");
         let diagnostic = &failure.diagnostics()[0];
-        assert_eq!(diagnostic.code.to_string(), "TY1406", "{failure}");
+        assert_eq!(diagnostic.code.to_string(), "YC1406", "{failure}");
         assert_eq!(diagnostic.message, message, "{failure}");
         assert_eq!(diagnostic.spans.len(), 1, "{failure}");
         assert_eq!(diagnostic.spans[0].file, path, "{failure}");

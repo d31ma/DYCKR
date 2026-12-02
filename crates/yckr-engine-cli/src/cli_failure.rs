@@ -1,5 +1,5 @@
 use yckr_core::failure::Failure;
-use yckr_diagnostics::{Diagnostic, DiagnosticCode, Severity};
+use yckr_diagnostics::{Diagnostic, Severity};
 
 pub struct CliFailure;
 
@@ -7,7 +7,7 @@ impl CliFailure {
     #[must_use]
     pub fn create(number: u16, message: impl Into<String>, help: impl Into<String>) -> Failure {
         Failure::one(Diagnostic {
-            code: DiagnosticCode::from_number(number).unwrap_or_else(|| unreachable!()),
+            code: Failure::yckr_code(number),
             severity: Severity::Error,
             message: message.into(),
             help: Some(help.into()),

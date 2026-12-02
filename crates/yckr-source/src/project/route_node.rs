@@ -171,7 +171,7 @@ impl RouteNode {
     fn answered_twice(&self, verb: &str, first: &str, handler: &HandlerNode) -> Failure {
         let path = RoutePath::template(&self.route);
         Failure::one(diagnostic(
-            1003,
+            Failure::yckr_code(1003),
             format!(
                 "Two controllers answer {verb} {path}: '{first}' and '{}'.",
                 handler.source_path

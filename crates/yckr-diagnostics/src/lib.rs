@@ -2,40 +2,64 @@ use core::fmt;
 use core::str::FromStr;
 use serde::{Deserialize, Serialize};
 
+mod product;
+
+pub use product::Product;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct DiagnosticCode([u8; 4]);
+pub struct DiagnosticCode {
+    product: Product,
+    digits: [u8; 4],
+}
 
 impl DiagnosticCode {
-    pub const PREFIX: &str = "TY";
+    const LARGEST_NUMBER: u16 = 9_999;
+    const PREFIX_LENGTH: usize = 2;
+    const TEXT_LENGTH: usize = 6;
 
-    #[must_use]
-    pub const fn from_number(number: u16) -> Option<Self> {
-        if number > 9_999 {
+    pub(crate) const fn of(product: Product, number: u16) -> Option<Self> {
+        if number > Self::LARGEST_NUMBER {
             return None;
         }
 
-        Some(Self([
-            b'0' + ((number / 1_000) % 10) as u8,
-            b'0' + ((number / 100) % 10) as u8,
-            b'0' + ((number / 10) % 10) as u8,
-            b'0' + (number % 10) as u8,
-        ]))
+        Some(Self {
+            product,
+            digits: [
+                b'0' + ((number / 1_000) % 10) as u8,
+                b'0' + ((number / 100) % 10) as u8,
+                b'0' + ((number / 10) % 10) as u8,
+                b'0' + (number % 10) as u8,
+            ],
+        })
+    }
+
+    #[must_use]
+    pub const fn product(self) -> Product {
+        self.product
     }
 
     #[must_use]
     pub const fn number(self) -> u16 {
-        ((self.0[0] - b'0') as u16 * 1_000)
-            + ((self.0[1] - b'0') as u16 * 100)
-            + ((self.0[2] - b'0') as u16 * 10)
-            + (self.0[3] - b'0') as u16
+        ((self.digits[0] - b'0') as u16 * 1_000)
+            + ((self.digits[1] - b'0') as u16 * 100)
+            + ((self.digits[2] - b'0') as u16 * 10)
+            + (self.digits[3] - b'0') as u16
+    }
+
+    fn digits_from(text: &[u8]) -> Result<[u8; 4], InvalidDiagnosticCode> {
+        let digits: [u8; 4] = text.try_into().map_err(|_| InvalidDiagnosticCode)?;
+        if !digits.iter().all(u8::is_ascii_digit) {
+            return Err(InvalidDiagnosticCode);
+        }
+        Ok(digits)
     }
 }
 
 impl fmt::Display for DiagnosticCode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let digits = core::str::from_utf8(&self.0).map_err(|_| fmt::Error)?;
-        write!(formatter, "{}{digits}", Self::PREFIX)
+        let digits = core::str::from_utf8(&self.digits).map_err(|_| fmt::Error)?;
+        write!(formatter, "{}{digits}", self.product.prefix())
     }
 }
 
@@ -44,16 +68,14 @@ impl FromStr for DiagnosticCode {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let bytes = value.as_bytes();
-        if bytes.len() != 6 || &bytes[..2] != Self::PREFIX.as_bytes() {
+        if bytes.len() != Self::TEXT_LENGTH {
             return Err(InvalidDiagnosticCode);
         }
 
-        let digits: [u8; 4] = bytes[2..].try_into().map_err(|_| InvalidDiagnosticCode)?;
-        if !digits.iter().all(u8::is_ascii_digit) {
-            return Err(InvalidDiagnosticCode);
-        }
-
-        Ok(Self(digits))
+        let (prefix, digits) = bytes.split_at(Self::PREFIX_LENGTH);
+        let product = Product::from_prefix(prefix).ok_or(InvalidDiagnosticCode)?;
+        let digits = Self::digits_from(digits)?;
+        Ok(Self { product, digits })
     }
 }
 
@@ -76,7 +98,8 @@ pub struct InvalidDiagnosticCode;
 
 impl fmt::Display for InvalidDiagnosticCode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("diagnostic code must match TY followed by four ASCII digits")
+        formatter
+            .write_str("diagnostic code must be KW, KY, YC or BY followed by four ASCII digits")
     }
 }
 
@@ -150,39 +173,78 @@ impl DiagnosticReport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostic, DiagnosticCode, DiagnosticReport, Severity, SourceSpan};
+    use super::{Diagnostic, DiagnosticCode, DiagnosticReport, Product, Severity, SourceSpan};
+
+    fn parsed(text: &str) -> Option<(Product, u16)> {
+        text.parse::<DiagnosticCode>()
+            .ok()
+            .map(|code| (code.product(), code.number()))
+    }
 
     #[test]
-    fn diagnostic_codes_round_trip() -> Result<(), Box<dyn std::error::Error>> {
-        let code: DiagnosticCode = "TY0042".parse()?;
-        assert_eq!(code.number(), 42);
-        assert_eq!(code.to_string(), "TY0042");
-        Ok(())
+    fn each_product_prefix_round_trips() {
+        assert_eq!(parsed("KW1302"), Some((Product::Kwyckr, 1302)));
+        assert_eq!(parsed("KY2205"), Some((Product::Kyckr, 2205)));
+        assert_eq!(parsed("YC0042"), Some((Product::Yckr, 42)));
+        assert_eq!(parsed("BY0001"), Some((Product::Byckr, 1)));
+    }
+
+    #[test]
+    fn each_product_writes_its_own_prefix() {
+        assert_eq!(
+            Product::Kwyckr.code(1302).map(String::from).as_deref(),
+            Some("KW1302")
+        );
+        assert_eq!(
+            Product::Kyckr.code(1302).map(String::from).as_deref(),
+            Some("KY1302")
+        );
+        assert_eq!(
+            Product::Yckr.code(1302).map(String::from).as_deref(),
+            Some("YC1302")
+        );
+        assert_eq!(
+            Product::Byckr.code(1302).map(String::from).as_deref(),
+            Some("BY1302")
+        );
+    }
+
+    #[test]
+    fn the_same_number_from_two_products_is_two_codes() {
+        assert_ne!(Product::Kwyckr.code(1302), Product::Yckr.code(1302));
+    }
+
+    #[test]
+    fn an_old_ty_code_has_no_alias() {
+        assert_eq!(parsed("TY1302"), None);
     }
 
     #[test]
     fn diagnostic_codes_reject_unstable_shapes() {
-        for invalid in ["42", "TY42", "ty0042", "TY-042", "TY00420", "TY00A2"] {
-            assert!(invalid.parse::<DiagnosticCode>().is_err(), "{invalid}");
-        }
+        assert_eq!(parsed("42"), None);
+        assert_eq!(parsed("YC42"), None);
+        assert_eq!(parsed("yc0042"), None);
+        assert_eq!(parsed("YC-042"), None);
+        assert_eq!(parsed("YC00420"), None);
+        assert_eq!(parsed("YC00A2"), None);
+        assert_eq!(parsed("XX0042"), None);
+        assert_eq!(parsed("Y\u{e9}042"), None);
     }
 
     #[test]
     fn diagnostic_codes_construct_and_serialize() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(Product::Yckr.code(7).map(DiagnosticCode::number), Some(7));
         assert_eq!(
-            DiagnosticCode::from_number(7).map(DiagnosticCode::number),
-            Some(7)
+            Product::Yckr.code(9_999).map(String::from),
+            Some(String::from("YC9999"))
         );
-        assert_eq!(
-            DiagnosticCode::from_number(9_999).map(String::from),
-            Some(String::from("TY9999"))
-        );
-        assert_eq!(DiagnosticCode::from_number(10_000), None);
+        assert_eq!(Product::Yckr.code(10_000), None);
 
-        let serialized = serde_json::to_string(&"TY0042".parse::<DiagnosticCode>()?)?;
-        assert_eq!(serialized, r#""TY0042""#);
+        let serialized = serde_json::to_string(&"YC0042".parse::<DiagnosticCode>()?)?;
+        assert_eq!(serialized, r#""YC0042""#);
         let deserialized: DiagnosticCode = serde_json::from_str(&serialized)?;
         assert_eq!(deserialized.number(), 42);
+        assert!(serde_json::from_str::<DiagnosticCode>(r#""TY0042""#).is_err());
         Ok(())
     }
 
@@ -194,7 +256,7 @@ mod tests {
             .map(|error| error.to_string());
         assert_eq!(
             code_error.as_deref(),
-            Some("diagnostic code must match TY followed by four ASCII digits")
+            Some("diagnostic code must be KW, KY, YC or BY followed by four ASCII digits")
         );
 
         let span_error = SourceSpan::new("", 0, 0)
@@ -218,7 +280,7 @@ mod tests {
     #[test]
     fn complete_diagnostics_have_a_stable_wire_shape() -> Result<(), Box<dyn std::error::Error>> {
         let diagnostic = Diagnostic {
-            code: "TY0042".parse()?,
+            code: "YC0042".parse()?,
             severity: Severity::Warning,
             message: String::from("A fallback is required."),
             help: Some(String::from("Register a native adapter.")),

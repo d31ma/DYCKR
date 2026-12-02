@@ -50,7 +50,7 @@ impl ViewRoute {
 
     fn escaped(relative: &Path) -> Failure {
         Failure::one(diagnostic(
-            1004,
+            Failure::yckr_code(1004),
             format!(
                 "Source '{}' escaped its source root.",
                 PortablePath::of(relative)
@@ -63,7 +63,7 @@ impl ViewRoute {
     fn invalid_parameter(segment: &str, relative: &Path) -> Failure {
         let path = PortablePath::of(relative);
         Failure::one(diagnostic(
-            1006,
+            Failure::yckr_code(1006),
             format!("Dynamic route segment '{segment}' has an invalid name."),
             Some(String::from(
                 "Use `_name` where name is lowercase alphanumeric with underscores.",
@@ -75,7 +75,7 @@ impl ViewRoute {
     fn repeated_parameter(parameter: &str, relative: &Path) -> Failure {
         let path = PortablePath::of(relative);
         Failure::one(diagnostic(
-            1006,
+            Failure::yckr_code(1006),
             format!("Dynamic route segment '{parameter}' is declared twice."),
             Some(String::from(
                 "Give each dynamic segment in one route a unique name.",
@@ -87,7 +87,7 @@ impl ViewRoute {
     fn invalid_route(relative: &Path) -> Failure {
         let path = PortablePath::of(relative);
         Failure::one(diagnostic(
-            1005,
+            Failure::yckr_code(1005),
             format!("View source '{path}' contains an invalid static route segment."),
             Some(String::from(
                 "Use lowercase ASCII letters, digits, and single internal hyphens.",

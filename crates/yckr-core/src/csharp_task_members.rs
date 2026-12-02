@@ -132,7 +132,7 @@ impl CsharpTaskMembers {
     pub fn failure(origin: (&str, &str), line: &str, message: String) -> Failure {
         let at = origin.0.find(line).unwrap_or(0);
         Failure::one(diagnostic(
-            1405,
+            Failure::yckr_code(1405),
             message,
             None,
             source_span(origin.1, at, at + line.len()),

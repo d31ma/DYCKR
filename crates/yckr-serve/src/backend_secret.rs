@@ -57,7 +57,7 @@ impl BackendSecret {
 
     fn unavailable() -> Failure {
         Failure::one(diagnostic(
-            1302,
+            Failure::yckr_code(1302),
             "Cannot create the secret that the development server shares with its backend.",
             None,
             None,

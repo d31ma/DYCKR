@@ -27,7 +27,12 @@ impl CppYonStatus {
                     .ok()
                     .filter(|status| allowed.contains(status))
                     .ok_or_else(|| {
-                        CppFailure::coded(CppYonController::CODE, path, marker.at, message)
+                        CppFailure::coded(
+                            Failure::yckr_code(CppYonController::CODE),
+                            path,
+                            marker.at,
+                            message,
+                        )
                     })
             })
             .transpose()

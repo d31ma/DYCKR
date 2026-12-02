@@ -42,7 +42,7 @@ impl StoredState {
         }
     }
 }
-use crate::failure::{diagnostic, source_span};
+use crate::failure::{Failure, diagnostic, source_span};
 
 impl StoredState {
     pub fn marker_for(written: &str) -> &'static str {
@@ -88,7 +88,7 @@ impl StoredState {
         let portable = path.to_string_lossy().replace('\\', "/");
         let line = source[..at.min(source.len())].matches('\n').count() + 1;
         crate::failure::Failure::one(diagnostic(
-            1306,
+            Failure::yckr_code(1306),
             format!(
                 "The field `{written}` uses a `$` prefix to keep its value, and Tac no longer reads that prefix. Write `@{marker}` on the line above and name the field `{bare}` ({portable}:{line})"
             ),

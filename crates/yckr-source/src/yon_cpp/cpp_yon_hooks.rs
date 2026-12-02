@@ -70,7 +70,7 @@ impl CppYonHooks {
         let problem = problems.into_iter().find(|(found, _)| *found);
         problem.map_or(Ok(()), |(_, message)| {
             Err(CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 path,
                 member.name_at,
                 message,

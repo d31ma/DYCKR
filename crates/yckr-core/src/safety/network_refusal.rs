@@ -1,4 +1,4 @@
-use crate::failure::{diagnostic, source_span};
+use crate::failure::{Failure, diagnostic, source_span};
 use crate::safety::SafetyUtils;
 use std::ops::Range;
 use std::path::Path;
@@ -15,7 +15,7 @@ impl NetworkRefusal {
         let call = source.get(used.clone()).unwrap_or_default();
         let line = SafetyUtils::line_at(source, used.start);
         diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             Self::message(&class, call, &portable, line),
             Some(Self::help(&class, call)),
             source_span(&portable, used.start, used.end),

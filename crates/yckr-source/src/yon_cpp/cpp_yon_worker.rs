@@ -58,6 +58,13 @@ impl CppYonWorker {
             returns: member.plain_type(),
             ..Route::default()
         })
-        .ok_or_else(|| CppFailure::coded(CppYonController::CODE, path, class.name_at, Self::SHAPE))
+        .ok_or_else(|| {
+            CppFailure::coded(
+                Failure::yckr_code(CppYonController::CODE),
+                path,
+                class.name_at,
+                Self::SHAPE,
+            )
+        })
     }
 }

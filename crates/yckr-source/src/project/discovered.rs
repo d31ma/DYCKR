@@ -246,13 +246,18 @@ impl Discovered {
     }
 
     fn not_unicode() -> Diagnostic {
-        diagnostic(1005, "Source paths must be valid Unicode.", None, None)
+        diagnostic(
+            Failure::yckr_code(1005),
+            "Source paths must be valid Unicode.",
+            None,
+            None,
+        )
     }
 
     fn companion_beside_page(relative: &Path, name: &str) -> Diagnostic {
         let path = PortablePath::of(relative);
         diagnostic(
-            1309,
+            Failure::yckr_code(1309),
             format!("Pages compose components: '{path}' cannot sit beside a page."),
             Some(String::from(
                 "A page directory holds only tac.html. Move this file into a component under client/components/<name>/ and place <name /> in the page.",
@@ -264,7 +269,7 @@ impl Discovered {
     fn companion_without_adapter(relative: &Path, name: &str) -> Diagnostic {
         let path = PortablePath::of(relative);
         diagnostic(
-            1008,
+            Failure::yckr_code(1008),
             format!("Companion source '{path}' has no available adapter."),
             Some(String::from(
                 "Supported Tac companions are tac.css, tac.js, tac.ts, tac.rs, tac.swift, tac.kt, and tac.cs.",
@@ -275,7 +280,7 @@ impl Discovered {
 
     fn no_routes(path: &str) -> Diagnostic {
         diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             format!("The controller '{path}' has no routes."),
             Some(String::from(
                 "Mark the controller class with @RequestRoute(\"/path\") and each route method with @GetRoute, @PostRoute, @PutRoute, @PatchRoute or @DeleteRoute. @GetRoute means the method answers GET requests.",
@@ -286,7 +291,7 @@ impl Discovered {
 
     fn nothing_found() -> Failure {
         Failure::one(diagnostic(
-            1002,
+            Failure::yckr_code(1002),
             "No Tachyon view or handler source was found.",
             Some(String::from(
                 "Add a client/pages/tac.html view, a controller in server/controllers/, or a component to tac.elements in client/manifest.json.",

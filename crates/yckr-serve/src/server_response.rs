@@ -221,7 +221,12 @@ mod tests {
     }
 
     fn failure(code: u16) -> Failure {
-        Failure::one(yckr_core::failure::diagnostic(code, "canary", None, None))
+        Failure::one(yckr_core::failure::diagnostic(
+            Failure::yckr_code(code),
+            "canary",
+            None,
+            None,
+        ))
     }
 
     #[test]
@@ -233,12 +238,12 @@ mod tests {
         ] {
             let response =
                 ServerResponse::failure_answer("Handler execution", "0ABC", &failure(code));
-            assert_eq!(response.status(), status, "TY{code}");
+            assert_eq!(response.status(), status, "YC{code}");
             let retry_after = response
                 .headers()
                 .get(RETRY_AFTER)
                 .and_then(|value| value.to_str().ok());
-            assert_eq!(retry_after, retry, "TY{code}");
+            assert_eq!(retry_after, retry, "YC{code}");
             assert!(response.headers().contains_key(HeaderNames::REQUEST_ID));
         }
     }

@@ -33,7 +33,7 @@ impl LuaStyle {
         let length = source[start..].lines().next().map_or(0, str::len);
         let end = (start + length.max(1)).min(source.len());
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(String::from(Self::HELP)),
             source_span(view.source_name(), start, end),

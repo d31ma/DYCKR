@@ -130,7 +130,7 @@ fn validate(path: &Path, source: &str, name: &str, environment: &str) -> Result<
 
 fn invalid(path: &Path, message: &str) -> Failure {
     Failure::one(diagnostic(
-        1310,
+        Failure::yckr_code(1310),
         message,
         Some("Place one TestSetup class in a same-language file named after that class, beside the selecting test unit in client/tests/ or server/tests/.".into()),
         source_span(&path.to_string_lossy(), 0, 0),

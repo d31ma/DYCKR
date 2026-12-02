@@ -77,7 +77,7 @@ impl RubyMarkers {
 
     fn failure(path: &Path, source: &str, at: usize, message: impl Into<String>) -> Failure {
         Failure::one(yckr_core::failure::diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             message,
             Some(String::from(Self::HELP)),
             yckr_core::failure::source_span(

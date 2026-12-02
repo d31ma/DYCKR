@@ -1,6 +1,6 @@
 use super::project_source::ProjectSource;
 use super::utility_name::UtilityName;
-use yckr_core::failure::{diagnostic, source_span};
+use yckr_core::failure::{Failure, diagnostic, source_span};
 use yckr_core::migration::{MigrationFinding, MigrationStatus};
 use yckr_diagnostics::Diagnostic;
 use yckr_duplication::Duplicate;
@@ -26,7 +26,12 @@ impl<'d> DuplicateReport<'d> {
     pub(super) fn diagnostic(&self) -> Diagnostic {
         let (start, end) = self.byte_range();
         let span = source_span(&self.duplicate.second.path, start, end);
-        diagnostic(Self::CODE, self.message(), Some(self.help()), span)
+        diagnostic(
+            Failure::yckr_code(Self::CODE),
+            self.message(),
+            Some(self.help()),
+            span,
+        )
     }
 
     pub(super) fn finding(&self) -> MigrationFinding {

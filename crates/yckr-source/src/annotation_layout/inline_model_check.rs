@@ -74,7 +74,7 @@ impl InlineModelCheck {
             Self::RULE
         );
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(help),
             source_span(&file, block.start, block.start + 1),

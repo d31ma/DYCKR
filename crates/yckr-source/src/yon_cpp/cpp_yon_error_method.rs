@@ -65,7 +65,12 @@ impl CppYonErrorMethod {
 
     fn read(path: &Path, owner: &str, member: &CppMember) -> Result<Self, Failure> {
         let failure = |message: &str| {
-            CppFailure::coded(CppYonController::CODE, path, member.name_at, message)
+            CppFailure::coded(
+                Failure::yckr_code(CppYonController::CODE),
+                path,
+                member.name_at,
+                message,
+            )
         };
         let shaped = [
             member.is_instance(CppMemberKind::Method),

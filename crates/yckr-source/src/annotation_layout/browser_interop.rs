@@ -98,7 +98,7 @@ impl BrowserInteropCheck {
         );
         let file = path.to_string_lossy().replace('\\', "/");
         diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(help),
             source_span(&file, range.start, range.end),

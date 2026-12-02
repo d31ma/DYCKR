@@ -382,7 +382,7 @@ pub fn reject_shebang(contents: &str, portable: &str) -> Result<(), Failure> {
     }
     let first_line_length = contents.lines().next().map_or(0, str::len);
     Err(Failure::one(diagnostic(
-        2003,
+        Failure::yckr_code(2003),
         format!("Handler source '{portable}' begins with a shebang."),
         Some(String::from(
             "Yon owns the runtime for every supported language. Delete the first line; \
@@ -424,7 +424,7 @@ pub fn route_models(
     crate::route_types::RouteTypes::resolve(&extension, root, contents, routes).map_err(|message| {
         let portable = portable(relative_source);
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             format!("Cannot read the route types in '{portable}': {message}"),
             Some(String::from(
                 "Route parameters and return values use text, numbers, true or false, lists, or models from server/models/ (ADR 0048).",
@@ -503,7 +503,7 @@ pub fn validated_source_text<'source>(
 
 pub fn invalid_source(path: &str, message: &str) -> Failure {
     Failure::one(diagnostic(
-        2004,
+        Failure::yckr_code(2004),
         format!("{message} Source: '{path}'."),
         Some(String::from(
             "Use a regular, UTF-8, project-contained source no larger than 1 MiB.",
@@ -515,7 +515,7 @@ pub fn invalid_source(path: &str, message: &str) -> Failure {
 pub fn validate_relative_source(source: &Path) -> Result<&Path, Failure> {
     if !is_safe_relative_source(source) {
         return Err(Failure::one(diagnostic(
-            2002,
+            Failure::yckr_code(2002),
             format!(
                 "Handler source '{}' is not a safe project-relative route path.",
                 source.display()
@@ -584,7 +584,7 @@ pub fn supported_extension<'a>(
 
 pub fn no_adapter(portable: &str, reason: &str) -> Failure {
     Failure::one(diagnostic(
-        2003,
+        Failure::yckr_code(2003),
         format!("Handler source '{portable}' {reason}."),
         Some(format!(
             "Use one of the framework-owned route names: {known}. Reach a program in any \
@@ -597,7 +597,7 @@ pub fn no_adapter(portable: &str, reason: &str) -> Failure {
 
 pub fn unsupported_language(portable: &str, extension: &str) -> Failure {
     Failure::one(diagnostic(
-        2003,
+        Failure::yckr_code(2003),
         format!("Handler source '{portable}' is written in a language Yon does not run."),
         Some(format!(
             "Yon runs {known}; '.{extension}' is not one of its framework-owned handler languages. \

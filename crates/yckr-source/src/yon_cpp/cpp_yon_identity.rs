@@ -47,7 +47,7 @@ impl CppYonIdentity {
         });
         single.ok_or_else(|| {
             CppFailure::coded(
-                CppYonController::CODE,
+                Failure::yckr_code(CppYonController::CODE),
                 path,
                 class.name_at,
                 Self::ONE_METHOD,

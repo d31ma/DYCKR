@@ -87,7 +87,7 @@ impl Expression {
 
     fn failure(source_path: &str, start: usize, end: usize, message: &str) -> Failure {
         Failure::one(diagnostic(
-            1303,
+            Failure::yckr_code(1303),
             message,
             Some(String::from(
                 "Use bounded JSON paths, literals, comparisons, and boolean operators.",

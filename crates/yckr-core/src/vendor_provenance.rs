@@ -82,7 +82,7 @@ impl VendorProvenance {
     fn require(valid: bool, path: &str, message: &str) -> Result<(), Failure> {
         if !valid {
             return Err(Failure::one(diagnostic(
-                1403,
+                Failure::yckr_code(1403),
                 message,
                 Some(String::from(
                     "Pin the exact vendor package, version, license and source-file SHA-256 in client/manifest.json.",

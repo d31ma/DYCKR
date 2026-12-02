@@ -40,7 +40,7 @@ impl HelperSources {
     fn helper_source_limit(source: &str) -> Result<(), Failure> {
         if source.len() > Input::MAX_SOURCE {
             return Err(Failure::one(diagnostic(
-                2015,
+                Failure::yckr_code(2015),
                 "Yon helper source exceeds 1 MiB",
                 None,
                 None,

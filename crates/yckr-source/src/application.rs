@@ -590,7 +590,12 @@ fn invalid(message: impl Into<String>) -> Failure {
     let help = String::from(
         "Use only tac/yon namespaces in application.json and profiles; put server secrets only in project-root .env using YON_ names. Underscores map to nested lowercase keys. Values are omitted from diagnostics.",
     );
-    Failure::one(diagnostic(2010, message, Some(help), None))
+    Failure::one(diagnostic(
+        Failure::yckr_code(2010),
+        message,
+        Some(help),
+        None,
+    ))
 }
 
 fn read_environment(name: &str) -> Result<Option<String>, Failure> {

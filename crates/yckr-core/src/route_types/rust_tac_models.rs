@@ -344,7 +344,7 @@ impl RustTacModels {
             return failure;
         }
         let mut item = diagnostic(
-            1405,
+            Failure::yckr_code(1405),
             message,
             None,
             source_span(path, field.type_range.start, field.type_range.end),
@@ -359,7 +359,7 @@ impl RustTacModels {
 
     fn unsupported(kind: &str) -> Failure {
         Failure::one(diagnostic(
-            1405,
+            Failure::yckr_code(1405),
             format!(
                 "Rust Tac wire type '{kind}' requires a supported primitive, Vec/Option, or registered codec-eligible model (ADR0035). Map/set/tuple wire serialization is not supported."
             ),
@@ -370,7 +370,7 @@ impl RustTacModels {
 
     fn failure(path: &Path, range: std::ops::Range<usize>, message: &str) -> Failure {
         Failure::one(diagnostic(
-            1405,
+            Failure::yckr_code(1405),
             message,
             None,
             source_span(&path.to_string_lossy(), range.start, range.end),

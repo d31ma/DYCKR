@@ -77,7 +77,7 @@ impl<'a> ConverterModelTable<'a> {
 
     fn failure(path: &Path, message: String) -> Failure {
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             None,
             source_span(&path.to_string_lossy(), 0, 0),

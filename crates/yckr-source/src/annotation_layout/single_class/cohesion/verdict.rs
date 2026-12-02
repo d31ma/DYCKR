@@ -2,7 +2,7 @@ use super::scanned::Scanned;
 use super::spelling::Spelling;
 use super::words::Words;
 use std::collections::BTreeSet;
-use yckr_core::failure::{diagnostic, source_span};
+use yckr_core::failure::{Failure, diagnostic, source_span};
 use yckr_diagnostics::Diagnostic;
 
 pub(super) struct Verdict<'r, 'a> {
@@ -149,7 +149,7 @@ impl<'r, 'a> Verdict<'r, 'a> {
         let start = self.words.start(at);
         let end = start + self.words.text(at).len().max(1);
         diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(help),
             source_span(&self.path, start, end),

@@ -1,5 +1,5 @@
 use std::path::Path;
-use yckr_core::failure::{diagnostic, source_span};
+use yckr_core::failure::{Failure, diagnostic, source_span};
 use yckr_core::portable_path::PortablePath;
 use yckr_diagnostics::Diagnostic;
 
@@ -7,7 +7,7 @@ pub(super) struct CaptureProblem;
 
 impl CaptureProblem {
     pub(super) fn error(message: String) -> Diagnostic {
-        diagnostic(1001, message, None, None)
+        diagnostic(Failure::yckr_code(1001), message, None, None)
     }
 
     pub(super) fn check(
@@ -23,7 +23,7 @@ impl CaptureProblem {
     pub(super) fn unsafe_symlink(relative: &Path) -> Diagnostic {
         let path = PortablePath::of(relative);
         diagnostic(
-            1004,
+            Failure::yckr_code(1004),
             format!("Symlinked project source '{path}' is not allowed."),
             Some(String::from(
                 "Replace the symlink with a regular file or directory.",

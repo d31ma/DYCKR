@@ -361,7 +361,7 @@ impl FolderReader<'_> {
 fn read_failure(relative: &Path, detail: &str) -> Failure {
     let portable = relative.to_string_lossy().replace('\\', "/");
     Failure::one(diagnostic(
-        1310,
+        Failure::yckr_code(1310),
         format!("Cannot add the models file '{portable}': {detail}"),
         Some(String::from(
             "A models folder holds small data-type files; see docs/adr/0043-models-hold-data-types.md.",

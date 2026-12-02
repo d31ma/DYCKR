@@ -62,7 +62,7 @@ impl CppYonRemote {
 
     fn missing(service: &CppService, setup: &str) -> Failure {
         CppFailure::coded(
-            CppYonController::CODE,
+            Failure::yckr_code(CppYonController::CODE),
             &service.path,
             service.class().name_at,
             &format!(

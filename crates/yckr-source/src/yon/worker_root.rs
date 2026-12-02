@@ -104,7 +104,7 @@ impl WorkerRoot {
     fn taken(path: &Path, at: usize) -> Failure {
         let portable = path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             Self::TAKEN,
             Some(String::from(Self::TAKEN_HELP)),
             source_span(&portable, at, at + Self::NAME.len()),

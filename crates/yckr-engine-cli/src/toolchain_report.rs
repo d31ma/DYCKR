@@ -93,7 +93,7 @@ impl ToolchainReport {
 
     fn project_missing(root: &Path, product: &str) -> Failure {
         Failure::one(diagnostic(
-            Self::MISSING_PROJECT,
+            Failure::yckr_code(Self::MISSING_PROJECT),
             format!("Cannot inspect project '{}'.", root.display()),
             Some(format!("Point {product} doctor at a project directory.")),
             source_span("doctor", 0, 6),

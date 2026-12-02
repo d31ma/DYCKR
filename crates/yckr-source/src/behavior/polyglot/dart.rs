@@ -622,7 +622,7 @@ Future<void> main() async {
         )
         .expect_err("typed result");
         let message = failure.to_string();
-        assert!(message.contains("TY1312"), "{message}");
+        assert!(message.contains("YC1312"), "{message}");
         assert!(message.contains("return Future<Object?>"), "{message}");
     }
 }

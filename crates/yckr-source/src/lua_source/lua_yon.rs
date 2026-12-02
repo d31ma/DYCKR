@@ -182,7 +182,7 @@ impl LuaYon {
     fn failure(source: &Path, contents: &str, message: &str) -> Failure {
         let portable = source.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             format!("Cannot lower Yon annotations in '{portable}': {message}"),
             None,
             source_span(&portable, 0, contents.len()),

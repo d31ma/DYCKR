@@ -3,7 +3,7 @@ use crate::interpreters::Workers;
 use crate::schedule::Schedule;
 use std::collections::BTreeMap;
 use std::path::Path;
-use yckr_core::failure::{diagnostic, source_span};
+use yckr_core::failure::{Failure, diagnostic, source_span};
 use yckr_diagnostics::Diagnostic;
 
 pub(super) struct WorkerSchedules;
@@ -89,7 +89,7 @@ impl WorkerSchedules {
 
     fn scheduled_twice(relative: &str) -> Diagnostic {
         diagnostic(
-            1502,
+            Failure::yckr_code(1502),
             format!("Worker '{relative}' declares Schedule and a .tachyonrc interval; keep one"),
             Some(String::from(
                 "Delete the .tachyonrc entry or the Schedule marker.",
@@ -126,7 +126,7 @@ impl WorkerSchedules {
 
     fn missing_worker(relative: &str) -> Diagnostic {
         diagnostic(
-            2001,
+            Failure::yckr_code(2001),
             format!("Cannot inspect handler source '{relative}': source does not exist"),
             None,
             source_span(relative, 0, relative.len()),

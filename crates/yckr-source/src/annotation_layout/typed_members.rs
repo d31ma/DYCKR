@@ -64,7 +64,7 @@ impl TypedMembers {
     fn failure(path: &Path, at: usize) -> Failure {
         let portable = path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             format!("A Groovy class member in '{portable}' uses def; give it a declared type"),
             Some(String::from(Self::HELP)),
             source_span(&portable, at, Self::UNTYPED.len()),
@@ -92,7 +92,7 @@ mod tests {
         ] {
             let source = format!("@Service\nclass OrderService {{\n    {member}\n}}\n");
             let failure = checked(&source).err().unwrap_or_default();
-            assert!(failure.contains("TY1334"), "{member}: {failure}");
+            assert!(failure.contains("YC1334"), "{member}: {failure}");
         }
     }
 

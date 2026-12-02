@@ -157,7 +157,7 @@ impl NativePackageFolder {
     fn failure(path: &Path, message: &str) -> Failure {
         let portable = path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             format!("'{portable}': {message}."),
             Some(String::from(Self::HELP)),
             source_span(&portable, 0, 0),

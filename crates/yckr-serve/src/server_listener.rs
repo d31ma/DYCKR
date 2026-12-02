@@ -24,7 +24,7 @@ impl ServerListener {
             .await
             .map_err(|error| {
                 Failure::one(diagnostic(
-                    1302,
+                    Failure::yckr_code(1302),
                     format!("Cannot bind the {server_name} to {host}:{port}: {error}"),
                     Some(String::from("Choose an available interface and port.")),
                     None,
@@ -32,7 +32,7 @@ impl ServerListener {
             })?;
         let address = listener.local_addr().map_err(|error| {
             Failure::one(diagnostic(
-                1302,
+                Failure::yckr_code(1302),
                 format!("Cannot read the {server_name} address: {error}"),
                 None,
                 None,
@@ -51,7 +51,7 @@ impl ServerListener {
             return Ok(());
         }
         Err(Failure::one(diagnostic(
-            1301,
+            Failure::yckr_code(1301),
             format!("Refusing to expose the {server_name} on {host} without explicit permission."),
             Some(String::from(
                 "Use a loopback address or pass --allow-non-loopback.",
@@ -64,7 +64,7 @@ impl ServerListener {
         match served {
             Some(Ok(())) | None => Ok(()),
             Some(Err(error)) => Err(Failure::one(diagnostic(
-                1303,
+                Failure::yckr_code(1303),
                 format!("Development server stopped unexpectedly: {error}"),
                 Some(String::from(
                     "Restart the server and inspect the reported I/O error.",

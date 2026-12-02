@@ -141,6 +141,11 @@ impl<'a> CppYonSocket<'a> {
 
     fn failure(&self, at: usize, message: &str) -> Failure {
         let at = [at, self.class.name_at][usize::from(at == 0)];
-        CppFailure::coded(CppYonController::CODE, self.path, at, message)
+        CppFailure::coded(
+            Failure::yckr_code(CppYonController::CODE),
+            self.path,
+            at,
+            message,
+        )
     }
 }

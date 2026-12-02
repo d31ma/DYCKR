@@ -224,7 +224,7 @@ impl<'a> FsharpHelperOwnership<'a> {
 
     fn failure(&self, at: usize) -> Failure {
         Failure::one(yckr_core::failure::diagnostic(
-            1308,
+            Failure::yckr_code(1308),
             Self::LIMIT,
             None,
             yckr_core::failure::source_span(&self.path.to_string_lossy(), at, at + 1),

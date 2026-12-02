@@ -3,7 +3,7 @@ use cap_std::fs::Dir;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use yckr_core::failure::{diagnostic, source_span};
+use yckr_core::failure::{Failure, diagnostic, source_span};
 use yckr_core::plan::{ParameterSource, Route};
 use yckr_core::route_access::RouteAccess;
 use yckr_core::routing::RoutePath;
@@ -232,7 +232,7 @@ impl AccessCheck {
 
     fn push(&mut self, code: u16, message: String, help: &str, path: &str) {
         self.diagnostics.push(diagnostic(
-            code,
+            Failure::yckr_code(code),
             message,
             Some(String::from(help)),
             source_span(path, 0, path.len()),
@@ -241,7 +241,7 @@ impl AccessCheck {
 
     fn push_without_file(&mut self, message: String) {
         self.diagnostics.push(diagnostic(
-            Self::IDENTITY_CODE,
+            Failure::yckr_code(Self::IDENTITY_CODE),
             message,
             Some(String::from(Self::IDENTITY_HELP)),
             None,

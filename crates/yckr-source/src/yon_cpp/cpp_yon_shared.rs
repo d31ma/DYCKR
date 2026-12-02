@@ -71,7 +71,7 @@ impl CppYonShared {
     }
 
     fn failure(&self, message: &str) -> Failure {
-        CppFailure::coded(Self::CODE, &self.path, self.at, message)
+        CppFailure::coded(Failure::yckr_code(Self::CODE), &self.path, self.at, message)
     }
 
     fn read_in(root: &Path, path: &Path) -> Result<Self, Failure> {
@@ -91,7 +91,12 @@ impl CppYonShared {
                     .is_ok_and(|metadata| metadata.file_type().is_symlink())
             });
         linked.map_or(Ok(()), |part| {
-            Err(CppFailure::coded(Self::CODE, part, 0, Self::LINKED))
+            Err(CppFailure::coded(
+                Failure::yckr_code(Self::CODE),
+                part,
+                0,
+                Self::LINKED,
+            ))
         })
     }
 
@@ -100,9 +105,14 @@ impl CppYonShared {
             .to_string_lossy()
             .chars()
             .any(|character| [character == '"', character.is_control()].contains(&true));
-        (!unsafe_name)
-            .then_some(())
-            .ok_or_else(|| CppFailure::coded(Self::CODE, relative, 0, Self::UNSAFE_PATH))
+        (!unsafe_name).then_some(()).ok_or_else(|| {
+            CppFailure::coded(
+                Failure::yckr_code(Self::CODE),
+                relative,
+                0,
+                Self::UNSAFE_PATH,
+            )
+        })
     }
 
     fn read(path: &Path, source: &str) -> Result<Self, Failure> {
@@ -113,7 +123,12 @@ impl CppYonShared {
             .into_iter()
             .find(|marker| CppLowering::is_tachyon(marker));
         marked.map_or(Ok(()), |marker| {
-            Err(CppFailure::coded(Self::CODE, path, marker.at, Self::MARKED))
+            Err(CppFailure::coded(
+                Failure::yckr_code(Self::CODE),
+                path,
+                marker.at,
+                Self::MARKED,
+            ))
         })?;
         let words = CppSource::read(source)
             .map_err(|message| CppFailure::unreadable(path, 0, message))?

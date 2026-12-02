@@ -97,7 +97,7 @@ impl ProjectDiscovery {
     fn canonical_root(root: &Path) -> Result<PathBuf, Failure> {
         let canonical = fs::canonicalize(root).map_err(|error| {
             Failure::one(diagnostic(
-                1001,
+                Failure::yckr_code(1001),
                 format!("Cannot open project root '{}': {error}", root.display()),
                 Some(String::from("Pass an existing readable project directory.")),
                 None,

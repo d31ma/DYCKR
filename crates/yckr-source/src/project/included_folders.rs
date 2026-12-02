@@ -91,7 +91,7 @@ impl IncludedFolders {
 
     fn failure(message: &str) -> Failure {
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(String::from(Self::HELP)),
             None,

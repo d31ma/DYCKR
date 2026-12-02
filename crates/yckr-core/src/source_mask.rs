@@ -7,7 +7,7 @@ pub fn masked_source(path: &Path, source: &str) -> Result<String, Failure> {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if source.len() > MAX_CAPTURED_SOURCE {
         return Err(Failure::one(diagnostic(
-            1310,
+            Failure::yckr_code(1310),
             "Captured source exceeds 16 MiB",
             Some(String::from("Split source into bounded modules.")),
             source_span(&path.to_string_lossy(), 0, 0),

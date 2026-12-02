@@ -205,7 +205,12 @@ impl<'a> WrittenPolicies<'a> {
         self.input.failure(at, message.to_owned())
     }
 
-    pub fn coded_failure(&self, code: u16, at: usize, message: &str) -> Failure {
+    pub fn coded_failure(
+        &self,
+        code: yckr_diagnostics::DiagnosticCode,
+        at: usize,
+        message: &str,
+    ) -> Failure {
         self.input.coded_failure(code, at, message.to_owned())
     }
 

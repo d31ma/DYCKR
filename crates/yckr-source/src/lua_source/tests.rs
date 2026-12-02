@@ -84,7 +84,7 @@ fn forms_tachyon_cannot_read_are_refused_with_the_right_advice() {
             .map(|failure| failure.to_string());
         let text = failure.unwrap_or_default();
         assert!(
-            text.contains("TY1357") && text.contains(advice),
+            text.contains("YC1357") && text.contains(advice),
             "{source}: {text}"
         );
     }

@@ -1064,7 +1064,7 @@ mod tests {
             &serde_json::json!({ "orientation": "sideways" }),
         );
         let text = discovery_error(root.path());
-        assert!(text.contains("TY1601"), "{text}");
+        assert!(text.contains("YC1601"), "{text}");
     }
 
     #[test]
@@ -1072,7 +1072,7 @@ mod tests {
         let root = tempfile::tempdir().expect("root");
         write_manifest_document(root.path(), &serde_json::json!({ "display": "kiosk" }));
         let text = discovery_error(root.path());
-        assert!(text.contains("TY1601"), "{text}");
+        assert!(text.contains("YC1601"), "{text}");
         assert!(text.contains("unknown variant `kiosk`"), "{text}");
     }
 
@@ -1159,7 +1159,7 @@ mod tests {
                 &serde_json::json!({ "tac": { "application": application } }),
             );
             let text = discovery_error(root.path());
-            assert!(text.contains("TY1601"), "{text}");
+            assert!(text.contains("YC1601"), "{text}");
             assert!(text.contains(expected), "{application}: {text}");
         }
     }

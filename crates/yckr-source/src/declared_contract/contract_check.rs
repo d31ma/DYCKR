@@ -296,7 +296,7 @@ impl<'a> ContractCheck<'a> {
     fn failure(&self, at: usize, message: String, role: ContractRole) -> Failure {
         let portable = self.path.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(role.help.to_owned()),
             source_span(&portable, at, (at + 1).min(self.source.len())),

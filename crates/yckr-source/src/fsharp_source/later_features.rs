@@ -27,7 +27,7 @@ impl LaterFeatures {
     fn failure(source: &Path, contents: &str, index: usize) -> Failure {
         let portable = source.to_string_lossy().replace('\\', "/");
         Failure::one(diagnostic(
-            2015,
+            Failure::yckr_code(2015),
             Self::MESSAGE.replace("{}", Self::NAMES[index]),
             None,
             source_span(&portable, 0, contents.len()),

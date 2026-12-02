@@ -81,7 +81,7 @@ impl<'a> BuiltInNameClash<'a> {
         );
         let span = source_span(&self.path.to_string_lossy(), 0, 1);
         Failure::one(diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(Self::HELP.into()),
             span,

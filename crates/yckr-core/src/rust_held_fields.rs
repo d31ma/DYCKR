@@ -91,7 +91,7 @@ impl RustHeldFields {
 
     fn unlocked(path: &str, field: &str, declared: &str) -> Failure {
         Failure::one(diagnostic(
-            1406,
+            Failure::yckr_code(1406),
             format!(
                 "Saved field '{field}: {declared}' is on a Rust service that another Rust service holds through Arc, so the page cannot restore it."
             ),

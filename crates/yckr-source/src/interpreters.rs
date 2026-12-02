@@ -136,7 +136,7 @@ impl Workers {
     fn config_failure(message: &str) -> Failure {
         let config_path = Self::CONFIG_PATH;
         Failure::one(diagnostic(
-            1502,
+            Failure::yckr_code(1502),
             format!("{config_path} is invalid. {message}"),
             Some(String::from(
                 "Keep only bounded worker schedules here. Yon runs its eight owned languages; \
@@ -170,7 +170,7 @@ mod tests {
         .expect("configuration");
         let error = Workers::discover(root.path()).expect_err("removed interpreter field");
         let rendered = error.to_string();
-        assert!(rendered.contains("TY1502"), "{rendered}");
+        assert!(rendered.contains("YC1502"), "{rendered}");
         assert!(rendered.contains("relay("), "{rendered}");
     }
 
@@ -206,7 +206,7 @@ mod tests {
             let root = tempfile::tempdir().expect("root");
             fs::write(root.path().join(".tachyonrc"), source).expect("configuration");
             let error = Workers::discover(root.path()).expect_err(source);
-            assert!(error.to_string().contains("TY1502"), "{source}: {error}");
+            assert!(error.to_string().contains("YC1502"), "{source}: {error}");
         }
     }
 }

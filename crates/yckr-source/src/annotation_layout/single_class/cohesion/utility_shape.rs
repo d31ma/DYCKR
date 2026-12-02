@@ -263,7 +263,7 @@ impl UtilityShape<'_, '_> {
         let start = self.words.start(at);
         let end = start + self.words.text(at).len().max(1);
         diagnostic(
-            Self::CODE,
+            Failure::yckr_code(Self::CODE),
             message,
             Some(help),
             source_span(&self.path, start, end),
