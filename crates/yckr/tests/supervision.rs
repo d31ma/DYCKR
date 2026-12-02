@@ -64,18 +64,16 @@ impl Sandbox {
     }
 
     fn combined(&self, command: &str, extra: &[&str], modes: &[(&str, &str)]) -> Command {
-        let mut arguments = vec![
-            "--kw",
-            "--kw-version",
-            Self::VERSION,
-            "--k",
-            "--k-version",
-            Self::VERSION,
-            command,
-        ];
+        let mut arguments = vec!["--kw", "--k"];
+        arguments.push(command);
         arguments.extend_from_slice(extra);
+        self.bare(&arguments, modes)
+    }
+
+    fn bare(&self, arguments: &[&str], modes: &[(&str, &str)]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_yckr"));
         command
+            .args(["--kw-version", Self::VERSION, "--k-version", Self::VERSION])
             .args(arguments)
             .current_dir(&self.root)
             .env("YCKR_CACHE_DIR", self.root.join("cache"))
@@ -520,6 +518,50 @@ fn combined_doctor_runs_both_even_when_the_backend_fails() {
         .expect("run yckr");
     assert_eq!(output.status.code(), Some(4), "{}", text(&output.stderr));
     assert_eq!(sandbox.text("order"), "kyckr doctor\nkwyckr doctor\n");
+}
+
+#[test]
+fn a_bare_doctor_runs_the_backend_then_the_frontend_and_gives_the_first_failure() {
+    let sandbox = Sandbox::new("bare-doctor");
+    let output = sandbox
+        .bare(
+            &["doctor", "."],
+            &[
+                ("YCKR_TEST_EXIT_KYCKR", "4"),
+                ("YCKR_TEST_EXIT_KWYCKR", "3"),
+            ],
+        )
+        .output()
+        .expect("run yckr");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{message}");
+    assert_eq!(sandbox.text("order"), "kyckr doctor\nkwyckr doctor\n");
+    assert!(message.contains("kyckr"), "{message}");
+    assert!(message.contains("kwyckr"), "{message}");
+}
+
+#[test]
+fn a_bare_doctor_passes_when_both_doctors_pass() {
+    let sandbox = Sandbox::new("bare-doctor-passes");
+    let output = sandbox
+        .bare(&["doctor", "."], &[])
+        .output()
+        .expect("run yckr");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(sandbox.text("order"), "kyckr doctor\nkwyckr doctor\n");
+}
+
+#[test]
+fn a_bare_serve_is_still_refused_with_the_usage() {
+    let sandbox = Sandbox::new("bare-serve");
+    let output = sandbox
+        .bare(&["serve", "."], &[])
+        .output()
+        .expect("run yckr");
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{message}");
+    assert!(message.contains("usage: yckr --kw|--k|--b"), "{message}");
+    assert!(!sandbox.file("order").exists());
 }
 
 #[test]

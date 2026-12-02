@@ -1,14 +1,23 @@
 use yckr_contracts::{LauncherCommands, LauncherFlags, LauncherRefusals};
 
+use crate::launch_arguments::LaunchArguments;
+
 pub struct CombinedForm;
 
 impl CombinedForm {
     const BACKEND_COMMAND: &'static str = "serve";
     const PREVIEW: &'static str = "preview";
     const OPTION_MARK: char = '-';
+    const BARE_COMMAND: &'static str = "doctor";
 
     pub fn requested(args: &[String]) -> bool {
         Self::has(args, LauncherFlags::FRONTEND) && Self::has(args, LauncherFlags::BACKEND)
+    }
+
+    pub fn bare_doctor(args: &[String], product_flags: &[&str]) -> bool {
+        let named = Self::names_a_product(args, product_flags);
+        let command = Self::first_command(args, product_flags);
+        Self::is_bare(named, command.as_deref())
     }
 
     pub fn refusal(rest: &[String]) -> Option<&'static str> {
@@ -52,6 +61,30 @@ impl CombinedForm {
     fn has(args: &[String], flag: &str) -> bool {
         args.iter().any(|argument| argument == flag)
     }
+
+    fn is_bare(named: bool, command: Option<&str>) -> bool {
+        !named && command == Some(Self::BARE_COMMAND)
+    }
+
+    fn names_a_product(args: &[String], product_flags: &[&str]) -> bool {
+        product_flags
+            .iter()
+            .any(|flag| Self::has(args, &format!("--{flag}")))
+    }
+
+    fn first_command(args: &[String], product_flags: &[&str]) -> Option<String> {
+        let mut rest = args.to_vec();
+        for flag in product_flags {
+            rest = Self::without_launcher_flags(&rest, flag)?;
+        }
+        rest.into_iter().next()
+    }
+
+    fn without_launcher_flags(args: &[String], flag: &str) -> Option<Vec<String>> {
+        LaunchArguments::parse(args, flag)
+            .ok()
+            .map(|parsed| parsed.rest)
+    }
 }
 
 #[cfg(test)]
@@ -67,6 +100,20 @@ mod tests {
         assert!(CombinedForm::requested(&words("--kw --k serve .")));
         assert!(!CombinedForm::requested(&words("--kw serve .")));
         assert!(!CombinedForm::requested(&words("--k serve .")));
+    }
+
+    #[test]
+    fn only_doctor_without_a_product_flag_is_a_bare_doctor() {
+        let flags = ["kw", "k", "b"];
+        assert!(CombinedForm::bare_doctor(&words("doctor ."), &flags));
+        assert!(CombinedForm::bare_doctor(
+            &words("--quiet --kw-version 1.0 --k-version 2.0 doctor . --fix"),
+            &flags
+        ));
+        assert!(!CombinedForm::bare_doctor(&words("serve ."), &flags));
+        assert!(!CombinedForm::bare_doctor(&words("--b doctor ."), &flags));
+        assert!(!CombinedForm::bare_doctor(&words("--kw doctor ."), &flags));
+        assert!(!CombinedForm::bare_doctor(&words(". doctor"), &flags));
     }
 
     #[test]

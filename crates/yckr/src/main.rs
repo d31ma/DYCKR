@@ -7,7 +7,8 @@
 //! `--k serve`) stay supervised by yckr through api/launcher-protocol/v1; every other
 //! command replaces yckr with the engine. `yckr --kw --k start|serve|dev|preview <root>`
 //! starts kyckr, waits for it, then starts kwyckr and supervises both; `test` and `doctor`
-//! run kyckr, then kwyckr. It owns no product code.
+//! run kyckr, then kwyckr. A bare `yckr doctor` (no product flag) is the same as
+//! `yckr --kw --k doctor`. It owns no product code.
 
 mod combined_form;
 mod combined_supervisor;
@@ -101,7 +102,7 @@ struct Prepared {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if CombinedForm::requested(&args) {
+    if CombinedForm::requested(&args) || CombinedForm::bare_doctor(&args, &product_flags()) {
         return combined(&args);
     }
     let Some(product) = PRODUCTS
@@ -210,6 +211,10 @@ fn combined(args: &[String]) -> ExitCode {
     CombinedSupervisor::run(backend, frontend)
 }
 
+fn product_flags() -> Vec<&'static str> {
+    PRODUCTS.iter().map(|product| product.flag).collect()
+}
+
 fn prepare(product: &Product, prepared: Prepared) -> Result<SupervisedProduct, (u8, String)> {
     let choice = choose_version(product, prepared.flag_version.as_deref()).map_err(|e| (2, e))?;
     let pinned = choice.pinned_checksum.as_deref();
@@ -235,6 +240,7 @@ fn launcher_only(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     eprintln!("usage: yckr --kw|--k|--b [--<flag>-version <version>] [--quiet] <args…>");
+    eprintln!("       yckr doctor [root] [flags]");
     eprintln!("       yckr --version");
     ExitCode::from(2)
 }
@@ -251,8 +257,7 @@ fn choose_version(product: &Product, from_flag: Option<&str>) -> Result<Choice, 
     let Some(path) = search.file else {
         return Err(missing_version(product, None, &search.looked_in));
     };
-    let flags: Vec<&str> = PRODUCTS.iter().map(|p| p.flag).collect();
-    let pin = PinFile::read(&path, &flags)?;
+    let pin = PinFile::read(&path, &product_flags())?;
     let Some(version) = pin.version_for(product.flag) else {
         return Err(missing_version(product, Some(&pin.path), &search.looked_in));
     };
