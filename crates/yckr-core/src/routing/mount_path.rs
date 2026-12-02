@@ -26,7 +26,7 @@ impl MountPath {
     pub const APP_TABLE: &'static str = ".tachyon/app.json";
     const RUNTIME_ATTRIBUTES: [&'static str; 2] = ["src=\"/.tachyon/", "href=\"/.tachyon/"];
     const ATTRIBUTE_START: &'static str = "=\"";
-    const SERVICES_FOLDER: &'static str = "/.tachyon/services/";
+    pub const SERVICES_FOLDER: &'static str = "/.tachyon/services/";
     const INVALID: &'static str = "Manifest tac.mount must be a path prefix such as /chat: one to four lowercase segments of letters, digits and single hyphens, with no trailing slash and no _parameter segment.";
     const RESERVED: &'static str =
         "Manifest tac.mount cannot start with /shared: that folder holds the site's shared files.";
