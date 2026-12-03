@@ -1,0 +1,74 @@
+name: yckr release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CalVer version, for example 26.46.02. The release tag will be v<version>. This workflow only builds and uploads artifacts.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            binary: yckr
+            asset: yckr-macos-arm64
+          - runner: macos-14
+            target: x86_64-apple-darwin
+            binary: yckr
+            asset: yckr-macos-x64
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: yckr
+            asset: yckr-linux-x64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            binary: yckr
+            asset: yckr-linux-arm64
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            binary: yckr.exe
+            asset: yckr-windows-x64.exe
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            binary: yckr.exe
+            asset: yckr-windows-arm64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build the launcher
+        run: cargo build --release --locked -p yckr --target ${{ matrix.target }}
+      - name: Name the asset and write its SHA-256 sidecar
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          mkdir -p dist
+          cp "target/${TARGET}/release/${BINARY}" "dist/${ASSET}"
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${ASSET}" > "${ASSET}.sha256"
+          else
+            shasum -a 256 "${ASSET}" > "${ASSET}.sha256"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            dist/${{ matrix.asset }}
+            dist/${{ matrix.asset }}.sha256
+          if-no-files-found: error
