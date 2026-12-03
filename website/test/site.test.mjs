@@ -93,6 +93,39 @@ function missingLinks(name, text) {
   return targets.filter((target) => !state.files.has(target));
 }
 
+const RETIRED_COMMAND_PATTERN = /\b(ty|fylo)\b/i;
+const CODE_BLOCK_PATTERN = /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+const YCKR_COMMAND_PATTERN = /^yckr --(kw|k|b) /;
+const SCRIPT_OR_STYLE_PATTERN = /<(script|style)[\s\S]*?<\/\1>/gi;
+
+function visibleText(html) {
+  return html.replace(SCRIPT_OR_STYLE_PATTERN, " ").replace(/<[^>]+>/g, " ");
+}
+
+function codeLines(html) {
+  const blocks = [...html.matchAll(CODE_BLOCK_PATTERN)].map((match) => match[1]);
+  return blocks.flatMap((block) => block.split("\n")).map(decodeEntities);
+}
+
+function decodeEntities(text) {
+  return text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+}
+
+test("no visible text names a ty or fylo command", () => {
+  for (const page of PAGES) {
+    assert.doesNotMatch(visibleText(pageText(page.file)), RETIRED_COMMAND_PATTERN, page.file);
+  }
+});
+
+test("every yckr command in a code block starts with --kw, --k or --b", () => {
+  for (const page of PAGES) {
+    const commands = codeLines(pageText(page.file)).filter((line) => line.startsWith("yckr"));
+    for (const command of commands) {
+      assert.match(command, YCKR_COMMAND_PATTERN, `${page.file}: ${command}`);
+    }
+  }
+});
+
 const CONTRAST_PAIRS = [
   ["text", "bg"],
   ["text", "surface"],
