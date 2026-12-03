@@ -22,7 +22,7 @@
       "id": "dyckr",
       "name": "DYCKR",
       "role": "Shared crates",
-      "url": "https://github.com/d31ma/DYCKR",
+      "url": "https://github.com/d31ma/YCKR/tree/main/crates/dyckr",
       "summary": "Shared code that the other products use."
     },
     {
