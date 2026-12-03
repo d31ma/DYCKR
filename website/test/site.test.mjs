@@ -92,3 +92,85 @@ function missingLinks(name, text) {
   const targets = [...text.matchAll(LOCAL_LINK_PATTERN)].map((match) => match[1]);
   return targets.filter((target) => !state.files.has(target));
 }
+
+const CONTRAST_PAIRS = [
+  ["text", "bg"],
+  ["text", "surface"],
+  ["muted", "bg"],
+  ["muted", "surface"],
+  ["accent", "bg"],
+  ["accent", "surface"],
+  ["accent-text", "accent"],
+  ["focus", "bg"],
+  ["focus", "surface"],
+  ["hero-text", "hero-bg"],
+  ["hero-muted", "hero-bg"],
+  ["hero-accent", "hero-bg"],
+  ["hero-bg", "hero-accent"],
+];
+
+const THEME_NAMES = ["light", "dark", "dark-attribute"];
+
+test("the stylesheet defines the light, dark and forced-dark colour tokens", () => {
+  const themes = parseThemes(pageText("styles.css"));
+  for (const theme of THEME_NAMES) {
+    assert.ok(themes[theme], theme);
+    assert.ok(Object.keys(themes[theme]).length > 0, theme);
+  }
+});
+
+for (const theme of THEME_NAMES) {
+  test(`every text colour pair meets WCAG AA contrast in the ${theme} theme`, () => {
+    const tokens = parseThemes(pageText("styles.css"))[theme];
+    for (const [foreground, background] of CONTRAST_PAIRS) {
+      const ratio = contrastRatio(tokens[foreground], tokens[background]);
+      assert.ok(ratio >= 4.5, `${foreground} on ${background}: ${ratio.toFixed(2)}`);
+    }
+  });
+}
+
+test("every link and button has a visible focus style", () => {
+  assert.match(pageText("styles.css"), /a:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--color-focus\)/);
+});
+
+const RULE_PATTERN = /([^{}]+)\{([^{}]*)\}/g;
+const TOKEN_PATTERN = /--color-([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g;
+
+function parseThemes(css) {
+  const themes = { light: {}, dark: {}, "dark-attribute": {} };
+  for (const [, selector, body] of css.matchAll(RULE_PATTERN)) {
+    const tokens = parseTokens(body);
+    if (selector.trim() === ":root") {
+      themes.light = { ...themes.light, ...tokens };
+    } else if (selector.includes(":not(")) {
+      themes.dark = { ...themes.dark, ...tokens };
+    } else if (selector.includes('[data-theme="dark"]')) {
+      themes["dark-attribute"] = { ...themes["dark-attribute"], ...tokens };
+    }
+  }
+  return themes;
+}
+
+function parseTokens(body) {
+  const tokens = {};
+  for (const [, name, value] of body.matchAll(TOKEN_PATTERN)) {
+    tokens[name] = value;
+  }
+  return tokens;
+}
+
+function contrastRatio(first, second) {
+  const lighter = Math.max(relativeLuminance(first), relativeLuminance(second));
+  const darker = Math.min(relativeLuminance(first), relativeLuminance(second));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function relativeLuminance(hex) {
+  const channels = [1, 3, 5].map((offset) => channelValue(hex.slice(offset, offset + 2)));
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function channelValue(pair) {
+  const value = parseInt(pair, 16) / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}

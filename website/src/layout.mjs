@@ -46,7 +46,7 @@ function renderHeader(site, page) {
   return [
     '<header class="site-header">',
     '<div class="wrap header-row">',
-    `<a class="brand" href="index.html">${escapeHtml(site.siteName)}</a>`,
+    `<a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">${escapeHtml(site.siteName.slice(0, 2))}</span>${escapeHtml(site.siteName)}</a>`,
     `<nav aria-label="Main">${links}</nav>`,
     "</div>",
     "</header>",
