@@ -11,6 +11,7 @@ pub mod python_parameters;
 pub mod sorted_json;
 pub mod ttid;
 pub mod unicode_name;
+pub mod wasm_optimizer;
 pub mod web_api_clients;
 
 #[macro_export]
@@ -218,6 +219,7 @@ pub mod polyglot;
 pub mod polyglot_unit;
 pub mod prepared;
 pub mod probe_memory;
+pub mod program_probe;
 pub mod provider_qualifiers;
 pub mod quoted_string_escape;
 pub mod realm;
