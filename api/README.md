@@ -1,6 +1,6 @@
-# Tachyon Machine Contracts
+# YCKR Machine Contracts
 
-This directory is the official source of Tachyon's versioned machine
+This directory is the official source of YCKR's versioned machine
 contracts. Code, generated artifacts, documentation and examples must match
 these schemas.
 

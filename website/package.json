@@ -1,0 +1,11 @@
+{
+  "name": "yckr-website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The YCKR marketing site: the hub for the Vyckr tools.",
+  "scripts": {
+    "build": "node scripts/build-site.mjs",
+    "test": "node --test test/site.test.mjs"
+  }
+}
